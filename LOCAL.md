@@ -25,6 +25,31 @@ git merge upstream/main          # 冲突就解决后 commit
 git push origin port
 ```
 
+## 工作流一览
+
+| 工作流 | 触发 | 作用 |
+| --- | --- | --- |
+| `build-iceland.yml` | 推送 `port`（只在该机型相关文件变动时）、手动、被同步工作流调用 | 只用仓库内的底包资产，构建 `skyward-iceland.img` 并上传 artifact |
+| `sync-upstream.yml` | 每天 03:17（北京时间）、手动 | 把上游 `main` 合并进 `port`，然后触发一次 `build-iceland` |
+| `build.yml`（上游自带） | 已停用 | 原本为 `devices/` 下每个机型构建；它依赖厂商的临时下载链接，会因过期而失败 |
+
+取产物：Actions → 对应运行 → Artifacts，或
+
+```sh
+gh run download --repo Lbybbs/skyward --name skyward-iceland
+```
+
+## 底包（stock）从哪来
+
+厂商的 OTA 下载链接是**带签名的临时链接**，过期就 403，所以 CI 不用它，而是用
+本仓库 Release `stock-iceland` 里的资产 `recovery-stock-iceland.img`，构建前核对 SHA-256。
+
+换底包时改三处：
+
+1. 把新的原厂 recovery 传到该 Release（替换资产）；
+2. `.github/workflows/build-iceland.yml` 里的 `STOCK_SHA256`；
+3. `devices/iceland.toml` 的 `[stock] recovery`（本地 `skyward-pack stock` 仍按它校验）。
+
 ## 构建镜像
 
 CI 已经包了这一步：`.github/workflows/build.yml`（上游自带）会从设备配置里的
