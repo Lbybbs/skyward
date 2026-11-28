@@ -50,6 +50,7 @@ fn names(steps: &[Step]) -> Vec<&str> {
             Step::Start(started) => started.service.path.rsplit('/').next().unwrap(),
             Step::Drive(driver) => driver.module,
             Step::ServeElements => "(the secure element service)",
+            Step::Note(_) => "(a note)",
         })
         .collect()
 }

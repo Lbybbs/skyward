@@ -585,7 +585,7 @@ mount = "Gắn kết"
 wipe = "Xóa dữ liệu"
 relabel = "Sửa ngữ cảnh SELinux"
 filesystems = "Hệ thống tệp"
-
+trace = "Nhật ký chi tiết"
 [home]
 tap_to_see_why = "Nhấn để xem lý do"
 no_second_system = "Chưa có hệ thống thứ hai"

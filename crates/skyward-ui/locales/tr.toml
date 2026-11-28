@@ -585,7 +585,7 @@ mount = "Bağla"
 wipe = "Verileri temizle"
 relabel = "SELinux bağlamlarını düzelt"
 filesystems = "Dosya sistemleri"
-
+trace = "Ayrıntılı günlükler"
 [home]
 tap_to_see_why = "Nedenini görmek için dokunun"
 no_second_system = "İkinci sistem yok"

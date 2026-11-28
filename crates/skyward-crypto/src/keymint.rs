@@ -126,6 +126,24 @@ pub struct KeyMint<'a> {
 }
 
 impl<'a> KeyMint<'a> {
+    /// Call `code` on the key service and say in the kernel log how it went,
+    /// so that a service answering some of its methods and not others says
+    /// which through a log the recovery keeps.
+    fn tell(&self, code: u32, call: &Parcel, what: &str) -> Result<skyward_binder::driver::Reply<'a>> {
+        match skyward_binder::ask(&self.device, code, call) {
+            Ok(reply) => {
+                #[cfg(target_os = "android")]
+                skyward_sys::trace!("keymint {what} ({code}): answered");
+                Ok(reply)
+            }
+            Err(e) => {
+                #[cfg(target_os = "android")]
+                let _ = skyward_sys::kmsg(&format!("keymint {what} ({code}): {e:#}"));
+                Err(e)
+            }
+        }
+    }
+
     /// Reach the running key service, or say that none is.
     pub fn open(binder: &'a Binder) -> Result<KeyMint<'a>> {
         let device = service::find(binder, SERVICE)?
@@ -134,7 +152,7 @@ impl<'a> KeyMint<'a> {
     }
 
     pub fn hardware(&self) -> Result<Hardware> {
-        let reply = self.device.transact(GET_HARDWARE_INFO, &Parcel::call(DEVICE)).context("ask the key service about itself")?;
+        let reply = self.tell(GET_HARDWARE_INFO, &Parcel::call(DEVICE), "getHardwareInfo").context("ask the key service about itself")?;
         let mut read = reply.read();
         status::ok(&mut read).context("ask the key service about itself")?;
         let end = read.structure()?;
@@ -169,7 +187,7 @@ impl<'a> KeyMint<'a> {
     fn convert(&self, key: &[u8]) -> Result<Vec<u8>> {
         let mut call = Parcel::call(DEVICE);
         call.blob(key);
-        let reply = self.device.transact(CONVERT_STORAGE_KEY, &call).context("make a storage key for this start")?;
+        let reply = self.tell(CONVERT_STORAGE_KEY, &call, "convertStorageKeyToEphemeral").context("make a storage key for this start")?;
         let mut read = reply.read();
         status::ok(&mut read).context("make a storage key for this start")?;
         read.blob().context("read the storage key")
@@ -182,7 +200,7 @@ impl<'a> KeyMint<'a> {
         call.blob(key_blob);
         call.blob(app_id);
         call.blob(&[]);
-        let reply = self.device.transact(GET_KEY_CHARACTERISTICS, &call).context("ask what the key may be used for")?;
+        let reply = self.tell(GET_KEY_CHARACTERISTICS, &call, "getKeyCharacteristics").context("ask what the key may be used for")?;
         let mut read = reply.read();
         status::ok(&mut read).context("ask what the key may be used for")?;
         let mut out = Vec::new();
@@ -213,6 +231,19 @@ impl<'a> KeyMint<'a> {
     /// something that looks like a key. A key guarded by a screen lock
     /// takes the note the secure world wrote when it was answered.
     pub fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
+        // A key the phone keeps in its own storage is wrapped as such, and
+        // cannot be used as it is: it is made ephemeral for this start first,
+        // as Android's vold makes it, and one wrapped otherwise is left as it
+        // is, its conversion being what the key service turns down.
+        let ephemeral = match self.ephemeral_storage_key(key_blob) {
+            Ok(ephemeral) => ephemeral,
+            Err(e) => {
+                #[cfg(target_os = "android")]
+                skyward_sys::trace!("the key is used as it is, its conversion being turned down: {e:#}");
+                key_blob.to_vec()
+            }
+        };
+        let key_blob: &[u8] = &ephemeral;
         let operation = match self.begin(key_blob, app_id, nonce, note) {
             Ok(operation) => operation,
             Err(e) if status::refused_with(&e) == Some(KEY_REQUIRES_UPGRADE) => {
@@ -269,7 +300,7 @@ impl<'a> KeyMint<'a> {
 
         // The decryption the service opens outlives the reply that named
         // it, so take a share of it before the reply's room goes back.
-        let reply = self.device.transact(BEGIN, &call).context("start a decryption")?;
+        let reply = self.tell(BEGIN, &call, "begin").context("start a decryption")?;
         let mut read = reply.read();
         status::ok(&mut read).context("start a decryption")?;
         read.structure().context("read what the key service answered")?;
@@ -292,7 +323,7 @@ impl<'a> KeyMint<'a> {
         let mut call = Parcel::call(DEVICE);
         call.blob(key_blob);
         params(&mut call);
-        let reply = self.device.transact(UPGRADE_KEY, &call).context("renew the key")?;
+        let reply = self.tell(UPGRADE_KEY, &call, "upgradeKey").context("renew the key")?;
         let mut read = reply.read();
         status::ok(&mut read).context("renew the key")?;
         read.blob().context("read the renewed key")
@@ -303,7 +334,7 @@ impl<'a> KeyMint<'a> {
         call.blob(input);
         call.none();
         call.none();
-        let reply = operation.transact(UPDATE, &call).context("feed the decryption")?;
+        let reply = skyward_binder::ask(&operation, UPDATE, &call).context("feed the decryption")?;
         let mut read = reply.read();
         status::ok(&mut read).context("feed the decryption")?;
         read.blob().context("read what the decryption gave back")
@@ -316,14 +347,14 @@ impl<'a> KeyMint<'a> {
         call.none();
         call.none();
         call.opt_blob(None);
-        let reply = operation.transact(FINISH, &call).context("close the decryption")?;
+        let reply = skyward_binder::ask(&operation, FINISH, &call).context("close the decryption")?;
         let mut read = reply.read();
         status::ok(&mut read).context("close the decryption, which is where a wrong key is refused")?;
         read.blob().context("read what the decryption ended with")
     }
 
     fn abort(&self, operation: &Handle) -> Result<()> {
-        let reply = operation.transact(ABORT, &Parcel::call(OPERATION)).context("drop the decryption")?;
+        let reply = skyward_binder::ask(&operation, ABORT, &Parcel::call(OPERATION)).context("drop the decryption")?;
         status::ok(&mut reply.read()).context("drop the decryption")
     }
 

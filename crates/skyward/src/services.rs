@@ -312,7 +312,21 @@ impl Credentials {
     /// Who `s` runs as, by the names the phone gives its accounts: root,
     /// in no other group, keeping all of root's, where it names none.
     fn of(s: &Service, known: &HashMap<String, u32>) -> Result<Self> {
-        let id = |name: &String| ueventd::account(known, name).with_context(|| format!("{}: the phone has no account named {name}", s.path));
+        // The accounts a program runs as are the installed system's, which a
+        // recovery does not mount: one it does not know runs as root rather
+        // than not at all, which the recovery's own rules allow it. The
+        // weaver of the phones Trustonic's secure world is on is started as
+        // one no recovery knows, and it is the weaver that opens what a
+        // user's key is kept in.
+        let id = |name: &String| -> Result<u32> {
+            match ueventd::account(known, name) {
+                Some(id) => Ok(id),
+                None => {
+                    skyward_sys::kmsg(&format!("{} runs as root, the phone having no account named {name}", s.path))?;
+                    Ok(0)
+                }
+            }
+        };
         let uid = s.user.as_ref().map(id).transpose()?.unwrap_or(0);
         let mut groups = s.groups.iter().map(id).collect::<Result<Vec<_>>>()?;
         let gid = if groups.is_empty() { 0 } else { groups.remove(0) };
@@ -433,6 +447,21 @@ fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
 fn run(s: &Service, who: &Credentials, given: &Given) -> Result<String> {
     let handed = given.make()?;
     let mut child = command(s, who, given, &handed).spawn().with_context(|| format!("start {}", s.path))?;
+    // What a program says of itself goes to the kernel log, where a recovery
+    // with no logd keeps it: a program that starts and turns away every call
+    // says why only here.
+    if let Some(stderr) = child.stderr.take().filter(|_| skyward_sys::tracing()) {
+        let path = s.path.clone();
+        thread::Builder::new()
+            .name("stderr".into())
+            .spawn(move || {
+                use std::io::{BufRead, BufReader};
+                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                    let _ = skyward_sys::kmsg(&format!("{path}: {line}"));
+                }
+            })
+            .context("read what a program says of itself")?;
+    }
     // The program has its sockets now, and as init does, the recovery
     // keeps none of them open itself.
     drop(handed);
@@ -448,7 +477,7 @@ fn run(s: &Service, who: &Credentials, given: &Given) -> Result<String> {
 /// searched after those it is given here.
 fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, OwnedFd)]) -> Command {
     let mut cmd = Command::new(&s.path);
-    cmd.args(&s.args).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(&s.args).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut libraries = s.libraries.clone();
     for (name, value) in &given.environment {
         match name == LIBRARY_PATH {

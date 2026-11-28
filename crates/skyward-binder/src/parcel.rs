@@ -1,9 +1,17 @@
 use anyhow::{bail, Context, Result};
 
 /// The mark libbinder writes into every call header. Both ends have to agree
-/// on it: it tells apart the copies of libbinder a phone carries, and the one
-/// the recovery's own programs are built from is the recovery copy.
-const HEADER: i32 = i32::from_be_bytes(*b"RECO");
+/// on it: it tells apart the copies of libbinder a phone carries — the
+/// recovery's own, the system's and the vendor's — and a directory built as
+/// the system's turns away a call marked as the recovery's, as the OnePlus
+/// Ace 6 Ultra's does.
+pub const HEADER_RECOVERY: i32 = i32::from_be_bytes(*b"RECO");
+pub const HEADER_SYSTEM: i32 = i32::from_be_bytes(*b"SYST");
+pub const HEADER_VENDOR: i32 = i32::from_be_bytes(*b"VNDR");
+
+/// The mark this recovery writes, which is the recovery's own unless the
+/// phone's directory was built as another.
+const HEADER: i32 = HEADER_RECOVERY;
 
 /// Strict mode gathers violations rather than acting on them; a caller with
 /// no policy of its own still sets that bit.
@@ -73,12 +81,46 @@ impl Parcel {
     /// A call to `interface`, opened with the header libbinder reads before
     /// it looks at anything the method itself takes.
     pub fn call(interface: &str) -> Parcel {
+        Parcel::call_marked(HEADER, interface)
+    }
+
+    /// A call marked as `header`'s copy of libbinder wrote it, for a directory
+    /// built as another copy than this recovery's.
+    pub fn call_marked(header: i32, interface: &str) -> Parcel {
         let mut p = Parcel::default();
         p.i32(STRICT_MODE_PENALTY_GATHER);
         p.i32(UNSET_WORK_SOURCE);
-        p.i32(HEADER);
+        p.i32(header);
         p.string(interface);
         p
+    }
+
+    /// The same call marked as another copy of libbinder wrote it, for a
+    /// service built as that copy's and one that turns this recovery's mark
+    /// away. The mark sits after the strict mode and the work source, in the
+    /// header [`Parcel::call`] writes; a parcel without that header is given
+    /// back as it is.
+    pub fn marked(&self, mark: i32) -> Parcel {
+        let mut copy = Parcel { data: self.data.clone(), objects: self.objects.clone() };
+        if copy.data.len() >= 12 {
+            copy.data[8..12].copy_from_slice(&mark.to_le_bytes());
+        }
+        copy
+    }
+
+    /// The same call with the header [`Parcel::call`] writes taken away, its
+    /// interface token first: what libbinder reads from a caller that marks
+    /// nothing. A parcel whose header is not one of the marks is given back as
+    /// it is.
+    pub fn without_header(&self) -> Parcel {
+        const MARKS: [i32; 3] = [HEADER_RECOVERY, HEADER_SYSTEM, HEADER_VENDOR];
+        let marked = self.data.len() >= 12 && MARKS.iter().any(|mark| {
+            i32::from_le_bytes(self.data[8..12].try_into().expect("four bytes")) == *mark
+        });
+        match marked {
+            true => Parcel { data: self.data[12..].to_vec(), objects: self.objects.iter().map(|at| at.saturating_sub(12)).collect() },
+            false => self.marked(HEADER_RECOVERY),
+        }
     }
 
     pub fn bytes(&self) -> &[u8] {

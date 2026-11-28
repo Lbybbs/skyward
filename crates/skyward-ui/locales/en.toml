@@ -666,7 +666,7 @@ mount = "Mount"
 wipe = "Wipe data"
 relabel = "Fix SELinux contexts"
 filesystems = "Filesystems"
-
+trace = "Detailed logs"
 [home]
 # Under the word that the second system did not start.
 tap_to_see_why = "Tap to see why"

@@ -2,6 +2,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,8 @@ pub mod bcb;
 pub mod clock;
 pub mod control;
 pub mod cpu;
+#[cfg(target_os = "android")]
+pub mod phoenix;
 #[cfg(target_os = "android")]
 pub mod sleep;
 #[cfg(target_os = "android")]
@@ -34,6 +37,39 @@ pub fn prop(name: &str) -> Option<String> {
 #[cfg(not(target_os = "android"))]
 pub fn prop(_name: &str) -> Option<String> {
     None
+}
+
+/// Whether the recovery is to say in the kernel log what it does as it does
+/// it, every call of it: a build carries the saying, and one boot turns it on
+/// with the property `skyward.trace`, so that a recovery whose key service
+/// answers nothing of what it is asked can be read back without building it
+/// anew, and one that works is not made to fill the log with it.
+pub fn tracing() -> bool {
+    READ.get_or_init(|| TRACING.store(prop("skyward.trace").as_deref() == Some("1"), Ordering::Relaxed));
+    TRACING.load(Ordering::Relaxed)
+}
+
+/// Say, from now on, what the recovery does as it does it, or stop saying
+/// it: the pages' switch turns this on and off, and it starts where the
+/// property `skyward.trace` says.
+pub fn set_tracing(on: bool) {
+    let _ = READ.set(());
+    TRACING.store(on, Ordering::Relaxed);
+}
+
+/// Whether the recovery is tracing, and whether it has read the property it
+/// starts from yet.
+static TRACING: AtomicBool = AtomicBool::new(false);
+static READ: OnceLock<()> = OnceLock::new();
+
+/// Say `said` in the kernel log where the recovery is tracing what it does.
+#[macro_export]
+macro_rules! trace {
+    ($($arg:tt)*) => {
+        if $crate::tracing() {
+            let _ = $crate::kmsg(&format!($($arg)*));
+        }
+    };
 }
 
 /// A system property read as a yes or a no, the way Android reads one;
@@ -87,6 +123,8 @@ pub fn props(_prefix: &str) -> Vec<(String, String)> {
 #[cfg(target_os = "android")]
 pub fn set_prop(name: &str, value: &str) -> Result<()> {
     use std::ffi::CString;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
     let (k, v) = (CString::new(name)?, CString::new(value)?);
     if unsafe { libc::__system_property_set(k.as_ptr(), v.as_ptr()) } != 0 {
         bail!("init refused {name}={value}");

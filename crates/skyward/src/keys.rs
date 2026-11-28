@@ -36,6 +36,9 @@ pub struct Found {
 /// own: each of its programs is given the folder among its own.
 pub fn found(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Found> {
     let mut phone = read(slot, libraries)?;
+    for path in &phone.unreadable {
+        skyward_sys::kmsg(&format!("{path} is read by no section, as init reads none of it either"))?;
+    }
     let unnamed = naming::steps(&phone)?;
     if !unnamed.is_empty() {
         name(&unnamed)?;
@@ -129,6 +132,9 @@ pub fn start(steps: &[Step], modules: &[PathBuf]) -> Result<()> {
                 let readers = skyward_omapi::start()?;
                 skyward_sys::kmsg(&format!("{} is served, with a reader for each of {} secure elements: {}", skyward_omapi::SERVICE, readers.len(), readers.join(", ")))?;
             }
+            Step::Note(said) => {
+                skyward_sys::kmsg(said)?;
+            }
         }
     }
     Ok(())
@@ -142,6 +148,10 @@ pub fn describe(steps: &[Step]) -> Vec<String> {
             Step::Start(program) => program,
             Step::Drive(driver) => {
                 lines.push(format!("load {}, which makes {}", driver.module, driver.node));
+                continue;
+            }
+            Step::Note(said) => {
+                lines.push(said.clone());
                 continue;
             }
             Step::ServeElements => {

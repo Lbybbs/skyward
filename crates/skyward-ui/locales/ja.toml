@@ -580,7 +580,7 @@ mount = "マウント"
 wipe = "データを消去"
 relabel = "SELinux コンテキストを修復"
 filesystems = "ファイルシステム"
-
+trace = "詳細ログ"
 [home]
 tap_to_see_why = "タップして原因を表示"
 no_second_system = "セカンドシステムなし"

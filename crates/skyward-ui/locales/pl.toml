@@ -595,7 +595,7 @@ mount = "Montowanie"
 wipe = "Czyszczenie danych"
 relabel = "Konteksty SELinux"
 filesystems = "Systemy plików"
-
+trace = "Szczegółowe dzienniki"
 [home]
 tap_to_see_why = "Kliknij, aby poznać powód"
 no_second_system = "Brak drugiego systemu"

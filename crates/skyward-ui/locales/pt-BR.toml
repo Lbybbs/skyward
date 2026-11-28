@@ -590,7 +590,7 @@ mount = "Montar"
 wipe = "Limpar dados"
 relabel = "Corrigir contextos SELinux"
 filesystems = "Sistemas de arquivos"
-
+trace = "Registros detalhados"
 [home]
 tap_to_see_why = "Toque para ver o motivo"
 no_second_system = "Nenhum segundo sistema"

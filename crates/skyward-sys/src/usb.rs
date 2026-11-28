@@ -10,12 +10,18 @@ use std::time::{Duration, Instant};
 
 static MTP: AtomicBool = AtomicBool::new(false);
 
-/// What the port offers while nothing else has it.
+/// The property file transfer's function sets once it has written its
+/// descriptors, which init waits for before it binds the port.
+const MTP_READY: &str = "sys.usb.ffs.mtp.ready";
+
+/// What the port offers while nothing else has it. File transfer goes beside
+/// adb only once its function has its descriptors: a port asked for a
+/// configuration init never binds serves nothing at all, and adb, which is
+/// how a computer reaches a recovery, would go with it.
 pub fn resting() -> &'static str {
-    if MTP.load(Ordering::Relaxed) {
-        "mtp,adb"
-    } else {
-        "adb"
+    match MTP.load(Ordering::Relaxed) && prop(MTP_READY).as_deref() == Some("1") {
+        true => "mtp,adb",
+        false => "adb",
     }
 }
 
@@ -28,8 +34,23 @@ pub fn set_mtp(on: bool) {
 /// Ask init for `config` and wait until it is in place. Going to "none"
 /// also waits for adbd to be gone, so its function is free.
 pub fn set(config: &str, timeout: Duration) -> Result<()> {
+    // A port serving the configuration already needs nothing done to it, and
+    // reaching it through "none" would take adb down and up again for it.
+    if prop("sys.usb.state").as_deref() == Some(config) {
+        return Ok(());
+    }
     set_prop("sys.usb.config", config)?;
-    wait_prop("sys.usb.state", config, timeout)?;
+    if let Err(e) = wait_prop("sys.usb.state", config, timeout) {
+        // A configuration init never binds leaves the port off, and adb with
+        // it, which is how a computer reaches the recovery: adb alone is asked
+        // for, and the configuration that failed is said to have failed.
+        if config != "none" && config != "adb" && config.contains("adb") {
+            let _ = set_prop("sys.usb.config", "adb");
+            let _ = wait_prop("sys.usb.state", "adb", timeout);
+            return Err(e.context(format!("the port did not take {config}, so it offers adb alone")));
+        }
+        return Err(e);
+    }
     if config == "none" {
         let start = Instant::now();
         while !matches!(prop("init.svc.adbd").as_deref(), None | Some("stopped")) {

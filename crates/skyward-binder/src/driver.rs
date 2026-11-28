@@ -122,6 +122,12 @@ impl Binder {
         Ok(Binder { file, map, served })
     }
 
+    /// Take a share of an object the driver handed over, which is done while
+    /// the reply it came in is held.
+    pub fn acquire(&self, handle: u32) -> Result<()> {
+        self.tell(BC_ACQUIRE, &handle.to_ne_bytes()).context("hold an object open")
+    }
+
     /// The service directory, which every program reaches at handle 0. The
     /// driver carries a call to whichever process holds that place without
     /// being given a share of it first, so this takes none and gives none
@@ -134,6 +140,7 @@ impl Binder {
 
     /// Call method `code` on `handle` and wait for what it answers.
     pub fn transact(&self, handle: u32, code: u32, data: &impl Payload) -> Result<Reply<'_>> {
+        self.drain()?;
         let payload = data.values();
         let addresses = data.addresses();
         let td = TransactionData {
@@ -302,7 +309,9 @@ impl Binder {
         Ok(None)
     }
 
-    /// Tell the driver something that needs no answer.
+    /// Tell the driver something that needs no answer, and take off what it
+    /// says where it turns the command down: a failed reply left in the queue
+    /// is read as the answer to the next call.
     fn tell(&self, note: u32, payload: &[u8]) -> Result<()> {
         let mut write = note.to_ne_bytes().to_vec();
         write.extend_from_slice(payload);
@@ -311,7 +320,50 @@ impl Binder {
             write_buffer: write.as_ptr() as u64,
             ..WriteRead::default()
         };
-        unsafe { call(&self.file, BINDER_WRITE_READ, &mut bwr as *mut WriteRead as *mut libc::c_void) }.context("tell the driver")
+        unsafe { call(&self.file, BINDER_WRITE_READ, &mut bwr as *mut WriteRead as *mut libc::c_void) }.context("tell the driver")?;
+        self.drain()
+    }
+
+    /// Take off whatever the driver has said that nothing is waiting on,
+    /// which it says of the commands it turns down.
+    fn drain(&self) -> Result<()> {
+        loop {
+            if !self.readable()? {
+                return Ok(());
+            }
+            let mut said = [0u8; 256];
+            let mut bwr = WriteRead {
+                read_size: said.len() as u64,
+                read_buffer: said.as_mut_ptr() as u64,
+                ..WriteRead::default()
+            };
+            unsafe { call(&self.file, BINDER_WRITE_READ, &mut bwr as *mut WriteRead as *mut libc::c_void) }.context("take off what the driver said")?;
+            let heard = bwr.read_consumed as usize;
+            let mut said = &said[..heard];
+            while said.len() >= 4 {
+                let note = u32::from_ne_bytes(said[..4].try_into().expect("four bytes"));
+                said = &said[4..];
+                match note {
+                    // What a transaction's answer is is read where it is
+                    // waited for, not here.
+                    BR_TRANSACTION_COMPLETE | BR_NOOP | BR_SPAWN_LOOPER => {}
+                    BR_FAILED_REPLY => anyhow::bail!("the driver turned the command down"),
+                    BR_DEAD_REPLY => anyhow::bail!("the other side is gone"),
+                    _ => return Ok(()),
+                }
+            }
+        }
+    }
+
+    /// Whether the driver has anything waiting to be read, asked without
+    /// waiting for it.
+    fn readable(&self) -> Result<bool> {
+        let mut polled = libc::pollfd { fd: self.file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let ready = unsafe { libc::poll(&mut polled, 1, 0) };
+        if ready < 0 {
+            return Err(std::io::Error::last_os_error()).context("ask the driver whether it has anything to say");
+        }
+        Ok(ready > 0 && polled.revents & libc::POLLIN != 0)
     }
 
     fn free(&self, buffer: u64) -> Result<()> {
@@ -358,6 +410,13 @@ pub struct Handle<'a> {
 impl<'a> Handle<'a> {
     /// Take a share of an object the driver has just named, so it outlives
     /// the reply that carried it.
+    /// Take a share of an object whose share this program already took, while
+    /// the reply it came in is still held: a share taken after that reply goes
+    /// back is no share at all.
+    pub fn held(binder: &'a Binder, handle: u32) -> Handle<'a> {
+        Handle { binder, handle, held: true }
+    }
+
     pub fn hold(binder: &'a Binder, handle: u32) -> Result<Handle<'a>> {
         binder.tell(BC_ACQUIRE, &handle.to_ne_bytes()).context("hold an object open")?;
         Ok(Handle { binder, handle, held: true })
@@ -384,6 +443,11 @@ pub struct Reply<'a> {
 }
 
 impl<'a> Reply<'a> {
+    /// What the other side sent, as it came.
+    pub fn data(&self) -> &[u8] {
+        self.data
+    }
+
     pub fn read(&self) -> Reader<'_> {
         Reader::new(self.data)
     }

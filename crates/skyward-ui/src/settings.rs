@@ -44,6 +44,9 @@ pub struct Settings {
     pub screen_off: u64,
     /// The clock keeps the time zone the installed system is set to.
     pub follow_system_time_zone: bool,
+    /// The recovery says in the kernel log what it does as it does it.
+    #[serde(default)]
+    pub trace: bool,
     /// The time zone chosen on its pages, by its name in the tz database.
     pub time_zone: String,
     /// The time zone the installed system was last seen set to, by its
@@ -129,6 +132,7 @@ impl Settings {
             brightness: state.brightness,
             screen_off: SCREEN_OFF[state.screen_off].map_or(0, |ms| ms / 1000),
             follow_system_time_zone: state.follow_system_zone,
+            trace: state.trace,
             time_zone: TIME_ZONES[state.time_zone].tz.to_string(),
             system_time_zone: state.system_zone.as_ref().map(|zone| zone.name.clone()),
             vibrate: state.vibrate,
@@ -185,6 +189,7 @@ impl Settings {
             state.screen_off = at;
         }
         state.follow_system_zone = self.follow_system_time_zone;
+        state.trace = self.trace;
         if let Some(at) = TIME_ZONES.iter().position(|zone| zone.tz == self.time_zone) {
             state.time_zone = at;
         }

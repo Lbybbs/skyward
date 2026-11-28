@@ -301,6 +301,14 @@ pub struct Display {
     /// sliding over another rounds its leading corners to it.
     #[serde(default)]
     pub corner_radius: u32,
+    /// How far the pages are turned against the panel, in degrees
+    /// clockwise: 0, 90, 180 or 270. A tablet held in portrait has its panel
+    /// mounted with its rows running down the phone's width, so the pages,
+    /// laid out for the hold, are turned a quarter. `width` and `height`
+    /// name the size the pages are laid out at, which a quarter turn swaps
+    /// against the panel's own.
+    #[serde(default)]
+    pub rotation: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -519,6 +527,11 @@ impl DeviceConfig {
                 "[wipe] logs: {log} is not a folder inside {DATA}"
             );
         }
+        ensure!(
+            [0, 90, 180, 270].contains(&cfg.display.rotation),
+            "[display] rotation: {} is not a whole quarter turn of 0, 90, 180 or 270 degrees",
+            cfg.display.rotation
+        );
         for name in &cfg.backup.efs {
             ensure!(!name.is_empty() && !name.contains('/'), "[backup] efs: {name} is not a partition's name");
         }
@@ -581,8 +594,17 @@ impl DeviceConfig {
         }
         if let Some(stock) = &cfg.stock {
             let name = stock.package.rsplit('/').next().unwrap_or_default();
+            // Xiaomi names a full package after the build it holds, and the
+            // name is checked against the version for it. ColorOS names one by
+            // the hash of its contents and the build inside it, so a name that
+            // is nothing but that hash carries no version to check.
+            let stem = name.strip_suffix(".zip").unwrap_or_default();
+            let named_by_hash = stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_hexdigit());
             ensure!(
-                stock.package.starts_with("https://") && name.ends_with(".zip") && name.contains(&stock.version) && !stock.version.is_empty(),
+                stock.package.starts_with("https://")
+                    && name.ends_with(".zip")
+                    && (named_by_hash || name.contains(&stock.version))
+                    && !stock.version.is_empty(),
                 "[stock] package: {} is not an HTTPS address of the full package of {}",
                 stock.package,
                 stock.version

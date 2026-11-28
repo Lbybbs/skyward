@@ -186,6 +186,17 @@ enum Cmd {
     /// credential and changes nothing.
     #[cfg(target_os = "android")]
     Gatekeeper,
+    /// Ask `service` which of its methods it answers, one transaction after
+    /// another, each carrying nothing but its interface token.
+    #[cfg(target_os = "android")]
+    Probe {
+        /// The service, by its AIDL name, such as
+        /// android.hardware.security.keymint.IKeyMintDevice/default.
+        service: String,
+        /// The last transaction to ask, the first being one.
+        #[arg(long, default_value_t = 24)]
+        until: u32,
+    },
     /// Say what the phone's weaver says of itself, which reads no slot and
     /// changes nothing.
     #[cfg(target_os = "android")]
@@ -374,6 +385,8 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
+        Cmd::Probe { service, until } => probe(&service, until),
+        #[cfg(target_os = "android")]
         Cmd::Gatekeeper => {
             let (binder, hardware) = (skyward_binder::driver::Binder::open()?, skyward_binder::driver::Binder::hardware()?);
             let gatekeeper = skyward_crypto::gatekeeper::Gatekeeper::open(&binder, &hardware)?;
@@ -396,7 +409,14 @@ fn main() -> Result<()> {
         #[cfg(target_os = "android")]
         Cmd::Weaver => {
             let binder = skyward_binder::driver::Binder::open()?;
-            let c = skyward_crypto::weaver::Weaver::open(&binder)?.config()?;
+            let weaver = skyward_crypto::weaver::Weaver::open(&binder)?;
+            let c = match weaver.config() {
+                Ok(c) => c,
+                Err(e) => {
+                    println!("{}", skyward_crypto::weaver::Weaver::describe());
+                    return Err(e);
+                }
+            };
             println!("the weaver has {} slots, keeps keys of {} bytes and values of {} bytes", c.slots, c.key_bytes, c.value_bytes);
             Ok(())
         }
@@ -597,7 +617,12 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     let mut told = registering.clone();
     told.extend(described.into_iter().filter(|name| !registering.contains(name)));
     if !told.is_empty() {
-        secure::publish_descriptions(&told)?;
+        // A directory that cannot be told leaves the recovery to its services
+        // without their names described: what it takes is said and passed
+        // over rather than leaving the pages unstarted.
+        if let Err(e) = secure::publish_descriptions(&told) {
+            skyward_sys::kmsg(&format!("the service directory is not told of what registers: {e:#}"))?;
+        }
         skyward_sys::kmsg(&format!("the service directory is told of {} of the phone's own services", told.len()))?;
     }
     let libraries = secure::libraries()?;
@@ -659,13 +684,82 @@ const LOGD_READY: std::time::Duration = std::time::Duration::from_secs(5);
 /// is copied beside the recovery's own under a name of its own and then
 /// renamed into place, so a logd an earlier run of the recovery service
 /// started keeps the copy it has open.
+
+/// The sockets init makes for logd, by the names it gives them, the kinds
+/// they are and the modes every program is given them under.
+#[cfg(target_os = "android")]
+const LOGD_SOCKETS: [(&str, i32, u32); 3] = [
+    ("logd", libc::SOCK_STREAM, 0o666),
+    ("logdr", libc::SOCK_SEQPACKET, 0o666),
+    ("logdw", libc::SOCK_DGRAM, 0o222),
+];
+
+/// The account Android keeps for logd's own.
+#[cfg(target_os = "android")]
+const LOGD_UID: u32 = 1036;
+
+/// Make the sockets and start logd on them, as init does, for a recovery
+/// whose init will not.
+#[cfg(target_os = "android")]
+fn start_logd_itself() -> Result<()> {
+    use std::fs;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let mut handed = Vec::new();
+    for (name, kind, mode) in LOGD_SOCKETS {
+        let path = std::path::Path::new("/dev/socket").join(name);
+        let _ = fs::remove_file(&path);
+        let fd = unsafe { libc::socket(libc::AF_UNIX, kind | libc::SOCK_CLOEXEC, 0) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error()).with_context(|| format!("make the socket {}", path.display()));
+        }
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+        address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        let bytes = path.as_os_str().as_encoded_bytes();
+        for (slot, byte) in address.sun_path.iter_mut().zip(bytes) {
+            *slot = *byte as libc::c_char;
+        }
+        let length = (std::mem::size_of::<libc::sa_family_t>() + bytes.len()) as libc::socklen_t;
+        let bound = unsafe { libc::bind(fd.as_raw_fd(), &address as *const libc::sockaddr_un as *const libc::sockaddr, length) };
+        if bound < 0 {
+            return Err(std::io::Error::last_os_error()).with_context(|| format!("bind the socket {}", path.display()));
+        }
+        if kind != libc::SOCK_DGRAM && unsafe { libc::listen(fd.as_raw_fd(), 4) } < 0 {
+            return Err(std::io::Error::last_os_error()).with_context(|| format!("listen on the socket {}", path.display()));
+        }
+        let _ = std::os::unix::fs::chown(&path, Some(LOGD_UID), Some(LOGD_UID));
+        let _ = fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(mode));
+        handed.push((name, fd));
+    }
+    let mut cmd = std::process::Command::new("/system/bin/logd");
+    cmd.current_dir("/").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    for (name, fd) in &handed {
+        // init lets the program keep the socket it is given, so the copy is
+        // not closed as the program starts.
+        let _ = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, 0) };
+        cmd.env(format!("ANDROID_SOCKET_{name}"), fd.as_raw_fd().to_string());
+    }
+    cmd.spawn().context("start logd")?;
+    skyward_sys::wait_prop("logd.ready", "true", LOGD_READY)
+}
 #[cfg(target_os = "android")]
 fn start_logd(logd: &skyward_config::Logd) -> Result<()> {
     for library in &logd.libraries {
         services::place(Path::new(library), Path::new(RECOVERY_LIBRARIES))?;
     }
-    skyward_sys::set_prop("ctl.start", "logd")?;
-    skyward_sys::wait_prop("logd.ready", "true", LOGD_READY)?;
+    // init takes the command only where the service is one of its own, and a
+    // recovery's init is not the phone's: where it will not start one, the
+    // recovery does the work init does, making the sockets logd is given and
+    // starting it on them.
+    match skyward_sys::set_prop("ctl.start", "logd") {
+        Ok(()) => {
+            skyward_sys::wait_prop("logd.ready", "true", LOGD_READY)?;
+        }
+        Err(e) => {
+            skyward_sys::kmsg(&format!("init does not start logd, so the recovery does: {e:#}"))?;
+            start_logd_itself()?;
+        }
+    }
     skyward_sys::kmsg(&format!("logd runs with {} libraries of the installed system", logd.libraries.len()))
 }
 
@@ -734,7 +828,16 @@ fn adopt_installed_version(props: &std::collections::HashMap<String, String>) ->
     for name in BUILD_VERSION {
         let value = props.get(name).with_context(|| format!("the installed system says no {name}"))?;
         if skyward_sys::prop(name).as_ref() != Some(value) {
-            skyward_sys::set_prop(name, value)?;
+            // init sets a property of the `ro.` kind once and refuses any
+            // later setting of it, as MediaTek's recovery has already had it
+            // set by the ramdisk it booted from: the secure world then reads
+            // the recovery's own build rather than the installed system's,
+            // and the keys made under one are refused by the other. The rest
+            // of the recovery still works, so this is said and passed over.
+            if let Err(e) = skyward_sys::set_prop(name, value) {
+                skyward_sys::kmsg(&format!("{name} stays as it is, not the installed system's {value}: {e:#}"))?;
+                continue;
+            }
         }
         skyward_sys::kmsg(&format!("{name} is the installed system's {value}"))?;
     }
@@ -749,6 +852,37 @@ fn adopt_installed_version(props: &std::collections::HashMap<String, String>) ->
 /// goes on stays in misc until the work is done; any other is cleared at
 /// once, so that any reboot from here boots the system. Failures go to the
 /// kernel log and still end the process, which init then starts again.
+/// Ask `service` which of its methods it answers, one transaction after
+/// another, each carrying nothing but its interface token: one it takes as a
+/// method of its own refuses what the call held, and one it has no method for
+/// is turned away.
+#[cfg(target_os = "android")]
+fn probe(service: &str, until: u32) -> Result<()> {
+    let binder = skyward_binder::driver::Binder::open()?;
+    let handle = skyward_binder::service::find(&binder, service)?.with_context(|| format!("{service} is not running"))?;
+    let interface = service.split('/').next().unwrap_or(service);
+    println!("asking {service} for its methods:");
+    // libbinder answers this for every object, before any interface sees the
+    // call: one that does not answer it is not an object of the newer kind.
+    match skyward_binder::service::pid(&handle) {
+        Ok(pid) => println!("  it is served by process {pid}"),
+        Err(e) => println!("  it says nothing of the process that serves it: {e:#}"),
+    }
+    for code in 1..=until {
+        let call = skyward_binder::parcel::Parcel::call(interface);
+        match skyward_binder::ask(&handle, code, &call) {
+            Ok(reply) => {
+                let raw = reply.data();
+                let head: Vec<String> = raw.iter().take(16).map(|b| format!("{b:02x}")).collect();
+                let first = raw.get(..4).map(|b| i32::from_le_bytes(b.try_into().expect("four bytes")));
+                println!("{code:2}: answered, {first:?} as bytes {}", head.join(" "));
+            }
+            Err(e) => println!("{code:2}: {e:#}"),
+        }
+    }
+    Ok(())
+}
+
 fn recovery() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let run = || -> Result<()> {
@@ -758,6 +892,14 @@ fn recovery() -> Result<()> {
         std::fs::set_permissions(skyward_sys::RUN, std::fs::Permissions::from_mode(0o755))
             .with_context(|| format!("open {} to the recovery's other users", skyward_sys::RUN))?;
         skyward_sys::keep_log(Path::new(skyward_sys::LOG))?;
+        // OPPO's and OnePlus' kernels arm a watchdog of the boot that resets
+        // the phone into the recovery when the boot has not said it finished
+        // within the time their command line gives. A recovery that says
+        // nothing is reset every five minutes; one that says so is let be.
+        #[cfg(target_os = "android")]
+        if let Err(e) = skyward_sys::phoenix::report_boot_completed() {
+            skyward_sys::kmsg(&format!("the phone's boot watchdog is not told the boot finished: {e:#}"))?;
+        }
         // A recovery that ended with a function of its own in the port took
         // the port with it; going through "none" takes that function off.
         if skyward_sys::prop("sys.usb.state").is_some_and(|s| s != "adb") {

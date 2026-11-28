@@ -1898,7 +1898,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
     ]);
-    let out = hits(&tools.rows, &[
+    let mut out = hits(&tools.rows, &[
         Action::Open(Screen::Files),
         Action::Open(Screen::Terminal),
         Action::Open(Screen::Relabel),
@@ -1906,6 +1906,12 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Logs),
         Action::Open(Screen::Update),
     ]);
+    // What the recovery says of itself as it works, for a page of its own to
+    // read back when a service of the phone's answers nothing it is asked.
+    let y = widgets::section(&mut c, t, f, tools.bottom, l.pick(texts::page::LOGS));
+    let say = Row::new(l.pick(texts::page::TRACE)).trail(Trail::Switch(cx.state.trace));
+    let said = widgets::list(&mut c, t, f, y, &[say]);
+    out.extend(hits(&said.rows, &[Action::Toggle(Switch::Trace)]));
     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
 }
 

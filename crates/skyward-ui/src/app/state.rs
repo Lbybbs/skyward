@@ -19,6 +19,10 @@ pub struct State {
     /// The clock and the times on the pages keep the time zone the
     /// installed system is set to, where that is known.
     pub follow_system_zone: bool,
+    /// The recovery says in the kernel log what it does as it does it, which
+    /// is what a page of its own reads back when a key service answers
+    /// nothing of what it is asked.
+    pub trace: bool,
     /// The time zone chosen on its pages, by its place in [`TIME_ZONES`],
     /// which the clock keeps while the system's is not followed or not
     /// known.
@@ -205,6 +209,7 @@ impl Default for State {
             // Two minutes.
             screen_off: 3,
             follow_system_zone: true,
+            trace: false,
             time_zone: listed(FIRST_ZONE).expect("the first zone is one listed"),
             system_zone: None,
             now: 0,

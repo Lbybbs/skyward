@@ -505,11 +505,34 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>, owne
         // the secret is bound to only for the right one. The key holding
         // the secret is then guarded by nothing else.
         (Bound::Weaver(slot), _) => {
+            // What the weaver answers of itself, and with it the secret the
+            // user's key is bound to.
+            let ask = |weaver: &Weaver| -> Result<(Vec<u8>, Option<Token>)> {
+                let config = weaver.config()?;
+                let key = crate::user::weaver_key(&stretched, config.key_bytes)?;
+                let value = weaver.read(*slot, &key)?;
+                Ok((crate::user::weaver_protector_secret(&stretched, &value), None))
+            };
             let binder = Binder::open()?;
             let weaver = Weaver::open(&binder)?;
-            let key = crate::user::weaver_key(&stretched, weaver.config()?.key_bytes)?;
-            let value = weaver.read(*slot, &key)?;
-            (crate::user::weaver_protector_secret(&stretched, &value), None)
+            match ask(&weaver) {
+                Ok(said) => said,
+                Err(e) => {
+                    // The weaver's own hold on the secure world is taken as it
+                    // starts, and it starts before what it keeps its slots in
+                    // is mounted: one that will not say how many slots it has
+                    // is started again now that they are, and asked once more.
+                    #[cfg(target_os = "android")]
+                    {
+                        crate::weaver::start_again()?;
+                        let binder = Binder::open()?;
+                        let again = Weaver::open(&binder)?;
+                        ask(&again).with_context(|| format!("ask the weaver again: {e:#}"))?
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    return Err(e).context("ask the weaver about itself");
+                }
+            }
         }
         // The key holding this user's secret is guarded by the screen lock,
         // so the secure world has to be shown the credential itself before

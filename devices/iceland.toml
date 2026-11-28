@@ -1,0 +1,83 @@
+[device]
+codename = "iceland"
+brand = "OnePlus"
+model = "OnePlus Pad 3 Pro"
+ab = true
+# SM8850, "canoe" on Qualcomm's side.
+soc = { hans = "第五代骁龙®8至尊版移动平台", hant = "Snapdragon® 8 Elite Gen 5 行動平台", en = "Snapdragon® 8 Elite Gen 5 Mobile Platform" }
+# What the About page reads the installed system's version from. ColorOS keeps
+# its own build stamp here; ro.build.display.id holds the AOSP one only.
+os_version_prop = "ro.build.version.oplusrom"
+
+[display]
+# 13.2 in, 2400x3392, 314 PPI: the numbers the LineageOS tree gives as
+# TARGET_SCREEN_WIDTH and TARGET_SCREEN_HEIGHT. The pages are laid out from the
+# size the panel reports, so these two only feed the preview.
+width = 2400
+height = 3392
+# The density the stock system runs at, which is what its smallest width of
+# 914 dp comes from: 2400 / (420 / 160) = 914. The pages are laid out for that
+# width, and the preview draws them whole at it with no text cut short.
+density = 420
+diagonal = 13.2
+corner_radius = 90
+# The panel is mounted the way a tablet's is held in portrait: the display
+# driver's own rows run across the hold, 3392 wide and 2400 tall, while the
+# touchscreen reports the hold's own axes, 2400 wide and 3392 tall. The pages
+# are laid out for the hold, as `width` and `height` give it, and turned a
+# quarter to reach the panel: a quarter the other way from the turn the panel
+# itself is mounted at.
+rotation = 270
+
+[modules]
+# The kernel modules live on vendor_dlkm, and the touchscreen's driver is not
+# among those the phone's first stage loads: vendor_boot and system_dlkm carry
+# some too, so all four are searched.
+sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
+# The touchscreen: Novatek NT36536 ("HUAXING" panel) behind OnePlus' own touch
+# layer, oplus_bsp_tp_common and oplus_bsp_tp_novatek_common, which
+# modules.dep brings in. Its firmware is FW_NT36536_HUAXING.img under
+# /odm/firmware/tp/25926.
+load = ["oplus_bsp_tp_nt36536_noflash"]
+
+# The persist partition, which the phone mounts at /mnt/vendor/persist and its
+# own recovery leaves unmounted. The secure world keeps files there that
+# keymaster reads, and the WLAN's MAC address is written there.
+[partitions]
+mounted = ["persist"]
+
+# The partitions a backup of the baseband and EFS takes: the baseband's
+# settings, with the IMEI, and the sensors' calibration. And what of the data
+# partition a backup leaves out because the secure world keeps it in step with
+# itself.
+[backup]
+efs = ["modemst1", "modemst2", "fsg", "fsc", "persist"]
+data_skipped = [
+    "vendor/tzstorage",
+    "vendor/qtee",
+    "vendor/oplus_secure",
+    "vendor/fingerprint",
+    "vendor/goodix",
+    "vendor/fpc",
+]
+
+# Where the phone's own programs keep logs in the data partition.
+[wipe]
+logs = [
+    "/data/vendor/diag",
+    "/data/vendor/tombstones",
+    "/data/vendor/ramdump",
+    "/data/vendor/ramdump_ssr",
+    "/data/vendor/ssrdump",
+    "/data/vendor/wlan_logs",
+]
+
+# The stock build the recovery is made on. ColorOS hands out its full packages
+# as a signed link that expires within minutes, so the package named here is
+# the one this build was taken from and a fresh link has to be got for another
+# one; the recovery image itself, checked against the SHA-256 below, is what
+# skyward-pack builds on top of.
+[stock]
+version = "OPD2513_17.0.1.200"
+package = "https://gauss-compota-c-cn.allawnfs.com/component-ota/26/11/05/5c25f31b68194dc0a548f8710db01b41.zip"
+recovery = "5763e7ffc6ed3dfaeca4029a3f6ad990b13566115d8b7c8f10b4cd0b7811df79"

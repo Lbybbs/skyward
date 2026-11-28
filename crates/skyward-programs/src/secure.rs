@@ -45,6 +45,9 @@ enum Through {
     ElementService,
     /// A service of the secure element's maker's own, by its interface.
     Own(&'static str),
+    /// Nothing: the service reaches the secure world's own programs by
+    /// itself, as Trustonic's does through the kernel's driver of it.
+    Alone,
 }
 
 /// The driver of the chip a secure element is in: the kernel module it is,
@@ -65,10 +68,15 @@ const NXP_CONTROLLER: Driver = Driver { module: "nxp-nci", node: "/dev/nq-nci" }
 /// recovery has to load one: Thales' and NXP's go through Android's secure
 /// element service, and Goodix's, whose program is named after no maker,
 /// through Goodix's own.
-const WEAVERS: [(&str, Through, Option<Driver>); 3] = [
+const WEAVERS: [(&str, Through, Option<Driver>); 4] = [
     (".thales", Through::ElementService, None),
     (".nxp-qti", Through::ElementService, Some(NXP_CONTROLLER)),
     ("weaver-service", Through::Own("vendor.goodix.hardware.secure_element_aidl.IGdxEse"), None),
+    // Trustonic's, which the MediaTek phones of OPPO's own carry: it keeps its
+    // slots in the phone's embedded secure element, which it reaches through
+    // the open mobile API, and serves the element services itself, so nothing
+    // beside it is started on its account.
+    ("-tms", Through::Alone, None),
 ];
 
 /// Qualcomm's programs between Android and the secure world, by the names
@@ -76,6 +84,14 @@ const WEAVERS: [(&str, Through, Option<Driver>); 3] = [
 /// calls back through, with the property it sets once they are registered,
 /// and the ones the secure world's apps are opened through.
 const LISTENERS: &str = "qseecomd";
+
+/// Trustonic's daemon: the secure world's own programs are installed and kept
+/// through it, and both the key service and the credential service go through
+/// the store it keeps, so the phone's own scripts start it ahead of them —
+/// as its `tee.rc` says, its daemon "needs to be started ahead of those
+/// services" — and a recovery that leaves it out is one where the key service
+/// turns away every key the phone holds.
+const SECURE_STORE: &str = "mcDriverDaemon";
 const LISTENERS_READY: &str = "vendor.sys.listeners.registered";
 const OPENERS: [&str; 2] = ["ssgtzd", "hlosminkdaemon"];
 
@@ -150,6 +166,9 @@ pub enum Step {
     /// Serve Android's secure element service, with a reader for each
     /// secure element whose own service has registered by then.
     ServeElements,
+    /// Something worth saying of what the recovery can and cannot use, which
+    /// is said and nothing done.
+    Note(String),
 }
 
 /// What a program is ready with.
@@ -177,6 +196,25 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
         if let Some(program) = named(phone, opener)? {
             start(&mut out, started(phone, program, Ready::Nothing, Vec::new()));
         }
+    }
+
+    if let Some(store) = named(phone, SECURE_STORE)? {
+        // The secure world's own programs are named by the script that starts
+        // this one, each by its own path: one of them not being there is a
+        // part of the secure world the recovery cannot use, and the log says
+        // which.
+        let named_ones: Vec<&String> = store.args.iter().filter(|arg| arg.ends_with(".drbin")).collect();
+        let missing: Vec<&str> = named_ones.iter().copied().filter(|arg| !std::path::Path::new(arg).exists()).map(String::as_str).collect();
+        out.push(Step::Note(format!(
+            "the secure world's programs: {} of {} are there{}",
+            named_ones.len() - missing.len(),
+            named_ones.len(),
+            match missing.is_empty() {
+                true => String::new(),
+                false => format!(", missing {}", missing.join(", ")),
+            }
+        )));
+        start(&mut out, started(phone, store, Ready::Nothing, Vec::new()));
     }
 
     ensure!(described(phone, Kind::Aidl, KEYS).is_some(), "the phone describes no {KEYS}");
@@ -246,7 +284,7 @@ pub fn programs(steps: &[Step]) -> Vec<&Started> {
         .iter()
         .filter_map(|step| match step {
             Step::Start(started) => Some(started.as_ref()),
-            Step::Drive(_) | Step::ServeElements => None,
+            Step::Drive(_) | Step::ServeElements | Step::Note(_) => None,
         })
         .collect()
 }
@@ -268,6 +306,12 @@ fn weaver(phone: &Phone) -> Result<Vec<Step>> {
                 .find(|s| s.described.kind == Kind::Aidl && format!("{}.{}", s.described.package, s.described.interface) == *interface)
                 .with_context(|| format!("{} goes through {interface}, which the phone does not describe", program.path))?;
             out.push(Step::Start(Box::new(element(phone, &own.described.name())?)));
+        }
+        Through::Alone => {
+            // The element this weaver keeps its slots in is read through the
+            // open mobile API, which a recovery serves itself, its readers
+            // being those of the element services the phone describes.
+            out.push(Step::ServeElements);
         }
         Through::ElementService => {
             ensure!(described(phone, Kind::Aidl, ELEMENT_SERVICE).is_some(), "{} goes through {ELEMENT_SERVICE}, which the phone does not describe", program.path);
@@ -369,7 +413,11 @@ fn behind<'a>(phone: &'a Phone, what: &str, name: &str, matches: impl Fn(&str) -
         None => Vec::new(),
     };
     let matching: Vec<&Program> = may.iter().copied().filter(|p| matches(file_name(p))).collect();
-    for candidates in [saying, described_with, matching] {
+    // The program the phone's own scripts tie to the service it describes
+    // comes first: a phone may carry two programs for one service of the
+    // newer kind, as one of the older kind beside it, and only the one its
+    // description is written for serves the instance asked for.
+    for candidates in [described_with, saying, matching] {
         if let Some(program) = one(phone, what, candidates)? {
             return Ok(program);
         }

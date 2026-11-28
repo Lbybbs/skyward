@@ -12,6 +12,13 @@ use std::path::{Path, PathBuf};
 /// The key is in a directory of this name under the one the phone names.
 const KEY_DIR: &str = "key";
 
+/// Where the key of a data partition encrypted whole is kept when the
+/// phone's table says only that, leaving the cipher to the build's default:
+/// MediaTek's tables say `keydirectory=/metadata/vold/metadata_encryption`
+/// and nothing of the cipher.
+const DEFAULT_KEY_DIR: &str = "/metadata/vold/metadata_encryption";
+
+
 /// How the kernel knows the cipher a phone names.
 const CIPHERS: [(&str, &str); 2] = [("aes-256-xts", "aes-xts-plain64"), ("adiantum", "xchacha12,aes-adiantum-plain64")];
 
@@ -41,14 +48,36 @@ impl Encryption {
     }
 }
 
+/// How an entry that names where the key is kept and nothing of the cipher
+/// has the partition encrypted whole: with the cipher every build of Android
+/// has taken, since a table that says only where the key is kept is a
+/// MediaTek one, whose tables say nothing of the cipher. Nothing where the
+/// entry names no key directory of that default.
+pub fn implied(entry: &Entry) -> Option<Encryption> {
+    match entry.extra("keydirectory") == Some(DEFAULT_KEY_DIR) {
+        true => Some(Encryption { cipher: CIPHER_LABEL.to_string(), wrapped: false }),
+        false => None,
+    }
+}
+
+/// The cipher `implied` takes, as the kernel knows it.
+const CIPHER_LABEL: &str = "aes-xts-plain64";
+
 /// The entry that has the partition encrypted whole, and how, among those
 /// the phone's table has for it: a phone may name the partition once per
 /// filesystem it might hold, and say how it is encrypted in one of them.
 /// Nothing where none says so, and the filesystem is then read and written
 /// on the partition itself.
 pub fn whole(entries: &[Entry]) -> Result<Option<(&Entry, Encryption)>> {
+    // Whichever entry names the cipher first; one that names only where the
+    // key is kept says so as well where none of them names it.
     for entry in entries {
         if let Some(encryption) = Encryption::of(entry)? {
+            return Ok(Some((entry, encryption)));
+        }
+    }
+    for entry in entries {
+        if let Some(encryption) = implied(entry) {
             return Ok(Some((entry, encryption)));
         }
     }
@@ -153,6 +182,15 @@ mod tests {
         let files_only = [entry(FILES_ONLY)];
         assert_eq!(whole(&files_only).unwrap(), None);
         assert!(files(&files_only), "its files still open only under their keys");
+
+        // A table that names only where the key is kept, its build leaving
+        // the cipher to the one every build takes: MediaTek's tables do, as
+        // the OnePlus Ace 6 Ultra's does.
+        let named_only = [entry("latemount,wait,check,formattable,keydirectory=/metadata/vold/metadata_encryption")];
+        let (_, encryption) = whole(&named_only).unwrap().expect("encrypted whole");
+        assert_eq!(encryption, Encryption { cipher: "aes-xts-plain64".into(), wrapped: false });
+        // A key directory of another name is no such thing.
+        assert_eq!(whole(&[entry("latemount,keydirectory=/data/vendor/keys")]).unwrap(), None);
 
         let plain = [entry(PLAIN), entry("latemount,wait")];
         assert_eq!(whole(&plain).unwrap(), None);

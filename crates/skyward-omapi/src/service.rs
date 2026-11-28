@@ -100,7 +100,7 @@ impl Object<Binder> for Told {
         }
         let (connected, why) = element::state_changed(read).map_err(|e| Refusal::illegal_argument(format!("{e:#}")))?;
         self.connected.store(connected, Ordering::SeqCst);
-        let _ = skyward_sys::kmsg(&format!("omapi: {} is {}{}", self.name, if connected { "connected" } else { "not connected" }, if why.is_empty() { String::new() } else { format!(" ({why})") }));
+        skyward_sys::trace!("omapi: {} is {}{}", self.name, if connected { "connected" } else { "not connected" }, if why.is_empty() { String::new() } else { format!(" ({why})") });
         Ok(Some(status::went_through()))
     }
 }
@@ -281,6 +281,7 @@ impl Object<Binder> for Service {
     }
 
     fn call(&self, _with: &Binder, code: u32, read: &mut Reader) -> Result<Option<Parcel>, Refusal> {
+        skyward_sys::trace!("omapi: service takes transaction {code}");
         const GET_READERS: u32 = 1;
         const GET_READER: u32 = 2;
         const IS_NFC_EVENT_ALLOWED: u32 = 3;
@@ -328,6 +329,7 @@ impl Object<Binder> for Read {
     }
 
     fn call(&self, with: &Binder, code: u32, _read: &mut Reader) -> Result<Option<Parcel>, Refusal> {
+        skyward_sys::trace!("omapi: reader takes transaction {code}");
         const IS_SECURE_ELEMENT_PRESENT: u32 = 1;
         const OPEN_SESSION: u32 = 2;
         const CLOSE_SESSIONS: u32 = 3;
@@ -422,6 +424,7 @@ impl Object<Binder> for Session {
     }
 
     fn call(&self, with: &Binder, code: u32, read: &mut Reader) -> Result<Option<Parcel>, Refusal> {
+        skyward_sys::trace!("omapi: session takes transaction {code}");
         const GET_ATR: u32 = 1;
         const CLOSE: u32 = 2;
         const CLOSE_CHANNELS: u32 = 3;
@@ -537,6 +540,7 @@ impl Object<Binder> for Channel {
     }
 
     fn call(&self, with: &Binder, code: u32, read: &mut Reader) -> Result<Option<Parcel>, Refusal> {
+        skyward_sys::trace!("omapi: channel takes transaction {code}");
         const CLOSE: u32 = 1;
         const IS_CLOSED: u32 = 2;
         const IS_BASIC_CHANNEL: u32 = 3;

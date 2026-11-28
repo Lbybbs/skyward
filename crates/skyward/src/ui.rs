@@ -43,6 +43,7 @@ use skyward_ui::app::{
 use skyward_ui::fmt::TimeZone;
 use skyward_ui::settings::Keeper;
 use skyward_ui::surface::kms::KmsSurface;
+use skyward_ui::surface::Rotation;
 use skyward_ui::{Canvas, Fonts, Lang, Surface};
 use skyward_vab::{Merge, Standing};
 use std::collections::{BTreeSet, VecDeque};
@@ -92,18 +93,21 @@ struct Backlight {
 
 impl Backlight {
     fn open() -> Result<Self> {
-        let mut dirs: Vec<PathBuf> = fs::read_dir("/sys/class/backlight")
-            .context("read /sys/class/backlight")?
-            .map(|e| e.map(|e| e.path()))
-            .collect::<std::io::Result<_>>()?;
+        // Qualcomm panels expose panel0-backlight under the backlight class,
+        // and MediaTek's expose lcd-backlight under the LEDs class, beside
+        // the notification light and the vibrator.
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for class in ["/sys/class/backlight", "/sys/class/leds"] {
+            let Ok(entries) = fs::read_dir(class) else { continue };
+            dirs.extend(entries.filter_map(|e| e.ok()).map(|e| e.path()));
+        }
+        dirs.retain(|d| d.join("brightness").exists());
         dirs.sort();
-        // Qualcomm panels expose panel0-backlight; take it when present.
-        let dir = dirs
-            .iter()
-            .find(|d| d.file_name().is_some_and(|n| n == "panel0-backlight"))
-            .or(dirs.first())
-            .ok_or_else(|| anyhow!("no backlight device"))?
-            .clone();
+        let named = |want: &str| dirs.iter().find(|d| d.file_name().is_some_and(|n| n == want)).cloned();
+        let dir = named("panel0-backlight")
+            .or_else(|| named("lcd-backlight"))
+            .or_else(|| dirs.first().cloned())
+            .ok_or_else(|| anyhow!("no backlight device"))?;
         let read = |name: &str| -> Result<u32> {
             fs::read_to_string(dir.join(name))
                 .with_context(|| format!("read {}/{name}", dir.display()))?
@@ -118,8 +122,17 @@ impl Backlight {
 
     /// Light the panel at `level` of its normal maximum, or turn it off
     /// with `None`. The file is written only when the raw level changes.
+    ///
+    /// The darkest the slider goes is a share of the range above zero: OPPO's
+    /// panels tint purple below it, their own display service keeping the
+    /// dimming above it, and the pages are read at a low level far more often
+    /// than a phone's own are.
     fn show(&mut self, level: Option<f32>) -> Result<()> {
-        let raw = level.map_or(0, |v| ((v.clamp(0.0, 1.0) * self.top as f32).round() as u32).max(1));
+        const DARKEST: f32 = 0.2;
+        let raw = level.map_or(0, |v| {
+            let share = DARKEST + v.clamp(0.0, 1.0) * (1.0 - DARKEST);
+            ((share * self.top as f32).round() as u32).max(1)
+        });
         if raw != self.level {
             fs::write(&self.path, raw.to_string()).with_context(|| format!("write {}", self.path.display()))?;
             eprintln!("backlight {raw}");
@@ -138,10 +151,15 @@ impl Backlight {
 /// their factory tests drive the panel to, on the backlight's own scale:
 /// the 13 Ultra's panels give that level as well, and it comes to the same
 /// half of their range as the normal maximum they give.
-const NORMAL_MAX: [(&str, &str); 3] = [
+const NORMAL_MAX: [(&str, &str); 4] = [
     ("mi,normal-max-brightness-clone", "mi,max-brightness-clone"),
     ("mi,max-brightness-normal", "qcom,mdss-dsi-bl-max-level"),
     ("mi,mdss-dsi-fac-bl-max-level", "qcom,mdss-dsi-bl-max-level"),
+    // The panels of OPPO's and OnePlus' own builds, told apart from Xiaomi's
+    // by the vendor prefix their nodes use throughout. The OnePlus Pad 3
+    // Pro's gives both on the backlight's own scale, 4095 either way: its
+    // slider reaches the whole of it.
+    ("qcom,mdss-brightness-max-level", "qcom,mdss-dsi-bl-max-level"),
 ];
 
 /// The raw backlight level, out of `max`, at the panel's normal maximum.
@@ -150,6 +168,13 @@ const NORMAL_MAX: [(&str, &str); 3] = [
 /// display driver booted with gives that maximum in the device tree.
 fn normal_max(max: u32) -> Result<u32> {
     let param = "/sys/module/msm_drm/parameters/dsi_display0";
+    // The panel's node in the device tree is Qualcomm's way of telling it:
+    // MediaTek's display driver keeps no such parameter, and no panel there
+    // splits its range into a normal part and a brighter one, so the slider
+    // runs over the whole of what the backlight offers.
+    if !Path::new(param).exists() {
+        return Ok(max);
+    }
     let boot = fs::read_to_string(param).with_context(|| format!("read {param}"))?;
     // The panel's node, then its configuration after a colon, as in
     // "qcom,mdss_dsi_m1_42_02_0a_dsc_cmd:"; the driver takes no name
@@ -169,10 +194,13 @@ fn normal_max(max: u32) -> Result<u32> {
         let cell: [u8; 4] = bytes.as_slice().try_into().map_err(|_| anyhow!("{} is not one cell", path.display()))?;
         Ok(u32::from_be_bytes(cell))
     };
-    let (normal, full) = NORMAL_MAX
-        .iter()
-        .find(|(normal, _)| node.join(normal).exists())
-        .with_context(|| format!("panel {name} gives its normal maximum as none of {NORMAL_MAX:?}"))?;
+    // A panel whose node names none of these gives no normal maximum to
+    // tell apart from its full range: the slider runs over all of it, as
+    // the stock system's does on such a panel. Failing here would leave a
+    // phone whose panel this list does not know with no picture at all.
+    let Some((normal, full)) = NORMAL_MAX.iter().find(|(normal, _)| node.join(normal).exists()) else {
+        return Ok(max);
+    };
     let (normal, full) = (cell(normal)?, cell(full)?);
     ensure!(normal > 0 && normal <= full, "panel {name}: normal maximum {normal} out of {full}");
     Ok((f64::from(max) * f64::from(normal) / f64::from(full)).round() as u32)
@@ -1259,7 +1287,9 @@ impl<'a> Pages<'a> {
         untaken(&mut unread.battery, "the battery", battery.as_ref().err())?;
         let info = skyward_info::collect_with(cfg, battery.unwrap_or_default())?;
         let fonts = Fonts::load(font, 0, mono)?;
-        let mut surface = KmsSurface::open("/dev/dri/card0")?;
+        let rotation = Rotation::from_degrees(cfg.display.rotation)
+            .with_context(|| format!("[display] rotation {} is not a quarter turn", cfg.display.rotation))?;
+        let mut surface = KmsSurface::open("/dev/dri/card0", rotation)?;
         let (w, h) = surface.size();
         // A touch controller that follows the panel wakes as the panel goes
         // from rest to running, and at no other time. The recovery service
@@ -1267,7 +1297,12 @@ impl<'a> Pages<'a> {
         // panel rested then, so the panel is put to rest and woken with a dark
         // frame, as every later wake wakes it, before the touchscreen is taken
         // in and told its settings: a controller at rest answers none of them.
-        if skyward_sys::runs_again() {
+        // A panel that rests in a low-power mode of its own is put to rest and
+        // woken again, so that the touch controller following it wakes where
+        // the recovery's pages leave it. One whose driver has no such mode is
+        // left as it came up: turning it off and on again is what leaves
+        // MediaTek's display processor waiting on a commit that never comes.
+        if skyward_sys::runs_again() && surface.rests() {
             surface.rest()?;
             surface.present(&Canvas::new(w, h))?;
             surface.settle()?;
@@ -1718,6 +1753,9 @@ impl<'a> Pages<'a> {
     /// rest it or turn it off as the page asks. Gives whether the panel is
     /// lit, and whether a frame was shown.
     fn show(&mut self, now: u64) -> Result<(bool, bool)> {
+        // What the pages were left saying of the recovery's own doings is
+        // said again from here on, or no longer said, as the switch stands.
+        skyward_sys::set_tracing(self.app.state.trace);
         let panel = self.app.panel(now);
         let mut shown = false;
         if panel.is_some() {
@@ -1754,16 +1792,22 @@ impl<'a> Pages<'a> {
             // refresh.
             self.surface.speed_up()?;
             self.rested_at = None;
-        } else if self.surface.is_on() {
-            // With the backlight off, the panel rests, and the touch
-            // controller following it stops drawing power.
-            self.surface.rest()?;
-            self.rested_at = Some(Instant::now());
-        } else if self.rested_at.is_some_and(|at| at.elapsed() >= REST) {
-            // Rested long enough, the display goes off: the panel and the
-            // display processor feeding it stop drawing power.
-            self.surface.turn_off()?;
-            self.rested_at = None;
+        } else if self.surface.rests() {
+            // With the backlight off, a panel whose driver rests it in a
+            // low-power mode of its own rests, and the touch controller
+            // following it stops drawing power. One whose driver has no such
+            // mode is left as it is, dark: MediaTek's does not come back from
+            // being turned off — its display processor waits on a commit that
+            // never comes — and the pages are what the power key wakes it to.
+            if self.surface.is_on() {
+                self.surface.rest()?;
+                self.rested_at = Some(Instant::now());
+            } else if self.rested_at.is_some_and(|at| at.elapsed() >= REST) {
+                // Rested long enough, the display goes off: the panel and the
+                // display processor feeding it stop drawing power.
+                self.surface.turn_off()?;
+                self.rested_at = None;
+            }
         }
         Ok((panel.is_some(), shown))
     }

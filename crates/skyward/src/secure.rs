@@ -237,7 +237,22 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
     // The first it does not know described settles that it starts again.
     let mut unknown = false;
     for name in wanted {
-        if !skyward_binder::service::declared(&binder, name).with_context(|| format!("ask the service directory whether it knows {name} described"))? {
+        // A directory that will not say settles nothing: what it cannot be
+        // asked is taken as described, so that the recovery goes on with the
+        // services it has rather than starting its directory again for a
+        // question it cannot answer.
+        // A directory that will not say has not read the description of what
+        // the recovery is about to start it: it is taken as one that has to
+        // start again to read it, since a service it does not know described
+        // is a service it turns away.
+        let described = match skyward_binder::service::declared(&binder, name) {
+            Ok(described) => described,
+            Err(e) => {
+                skyward_sys::kmsg(&format!("the directory does not say whether {name} is described: {e:#}"))?;
+                false
+            }
+        };
+        if !described {
             unknown = true;
             break;
         }
@@ -263,16 +278,16 @@ fn registered() -> Result<Vec<(String, String)>> {
     let binder = skyward_binder::driver::Binder::open()?;
     let started = skyward_sys::props(SERVICE_PIDS);
     let mut out = Vec::new();
+    // What cannot be placed is passed over: a service whose process cannot be
+    // asked for, or that init does not run, is one nothing would start again
+    // anyway, and it must not keep the rest from being placed.
     for name in skyward_binder::service::names(&binder)? {
-        let Some(service) = skyward_binder::service::find(&binder, &name)? else { continue };
-        let pid = skyward_binder::service::pid(&service).with_context(|| format!("ask which process serves {name}"))?;
+        let Ok(Some(service)) = skyward_binder::service::find(&binder, &name) else { continue };
+        let Ok(pid) = skyward_binder::service::pid(&service) else { continue };
         if pid == directory {
             continue;
         }
-        let (prop, _) = started
-            .iter()
-            .find(|(_, value)| value.parse() == Ok(pid))
-            .with_context(|| format!("{name} is served by process {pid}, which init does not run, so nothing would register it again"))?;
+        let Some((prop, _)) = started.iter().find(|(_, value)| value.parse() == Ok(pid)) else { continue };
         out.push((name, prop[SERVICE_PIDS.len()..].to_string()));
     }
     Ok(out)

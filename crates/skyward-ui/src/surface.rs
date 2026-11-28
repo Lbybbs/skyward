@@ -14,6 +14,53 @@ pub trait Surface {
     fn settle(&mut self) -> Result<()>;
 }
 
+/// How far a phone's pages are turned to face the top it is held by: the
+/// turn of the panel against the way its own rows run, in degrees
+/// clockwise. A tablet's panel is mounted with its rows running down the
+/// phone as it is held in portrait, so the pages, laid out for that hold,
+/// are turned a quarter against what the panel scans out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rotation {
+    None,
+    Clockwise,
+    Half,
+    CounterClockwise,
+}
+
+impl Rotation {
+    /// The rotation `degrees` names, if it names one: 0, 90, 180 or 270,
+    /// each a whole quarter turn, since a panel's rows and columns are
+    /// square pixels.
+    pub fn from_degrees(degrees: u32) -> Option<Self> {
+        match degrees {
+            0 => Some(Self::None),
+            90 => Some(Self::Clockwise),
+            180 => Some(Self::Half),
+            270 => Some(Self::CounterClockwise),
+            _ => None,
+        }
+    }
+
+    /// Whether the pages are turned by a quarter, which swaps their two
+    /// sizes against the panel's.
+    pub fn quarter(self) -> bool {
+        matches!(self, Self::Clockwise | Self::CounterClockwise)
+    }
+
+    /// Where the pixel at `(dx, dy)` of the turned picture comes from, in a
+    /// picture `w` wide and `h` tall before the turn. Only a quarter turn
+    /// needs it: the other turns copy row by row or not at all.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    fn source(self, dx: usize, dy: usize, w: usize, h: usize) -> (usize, usize) {
+        match self {
+            Self::None => (dx, dy),
+            Self::Clockwise => (dy, h - 1 - dx),
+            Self::Half => (w - 1 - dx, h - 1 - dy),
+            Self::CounterClockwise => (w - 1 - dy, dx),
+        }
+    }
+}
+
 /// How Qualcomm's display driver drives a mode, from the text of the
 /// connector's mode_properties blob: key=value lines, a block per mode_name.
 #[cfg(any(target_os = "android", test))]
@@ -192,6 +239,37 @@ mod tests {
                           mode_name=1080x2400x60cmd\ndsc_mode=0\ntopology=sde_singlepipe\n";
 
     #[test]
+    fn every_turn_moves_each_pixel_to_one_of_its_own() {
+        let (w, h) = (5usize, 3);
+        for rotation in [Rotation::None, Rotation::Clockwise, Rotation::Half, Rotation::CounterClockwise] {
+            let (dw, dh) = match rotation.quarter() {
+                true => (h, w),
+                false => (w, h),
+            };
+            let mut seen = vec![false; w * h];
+            for dy in 0..dh {
+                for dx in 0..dw {
+                    let (x, y) = rotation.source(dx, dy, w, h);
+                    assert!(x < w && y < h, "{rotation:?} reads ({x}, {y}) out of a {w}x{h} picture");
+                    assert!(!seen[y * w + x], "{rotation:?} reads ({x}, {y}) twice");
+                    seen[y * w + x] = true;
+                }
+            }
+            assert!(seen.iter().all(|seen| *seen), "{rotation:?} leaves a pixel of the picture out");
+        }
+    }
+
+    #[test]
+    fn a_quarter_turn_puts_the_pictures_corner_where_the_turn_takes_it() {
+        let (w, h) = (2400usize, 3392usize);
+        // Turned clockwise, the panel's first row is the pages' leftmost
+        // column read from the bottom up: the pages' top-left pixel ends up
+        // at the panel's top-right.
+        assert_eq!(Rotation::Clockwise.source(h - 1, 0, w, h), (0, 0));
+        assert_eq!(Rotation::CounterClockwise.source(0, w - 1, w, h), (0, 0));
+    }
+
+    #[test]
     fn reads_the_topology_of_the_named_mode() {
         assert_eq!(SdeMode::find(ISHTAR, "1440x3200x120cmd").unwrap(), SdeMode { mixers: 2, dsc: true });
         assert_eq!(SdeMode::find(ISHTAR, "1080x2400x60cmd").unwrap(), SdeMode { mixers: 1, dsc: false });
@@ -255,7 +333,7 @@ pub mod kms {
     }
 
     /// Byte order of the scanout buffer against the canvas's RGBA.
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Order {
         Rgba,
         Bgra,
@@ -511,11 +589,13 @@ pub mod kms {
         w: u32,
         h: u32,
         order: Order,
+        /// How far the pages are turned against the panel's own rows.
+        rotation: Rotation,
         summary: String,
     }
 
     impl KmsSurface {
-        pub fn open(path: &str) -> Result<Self> {
+        pub fn open(path: &str, rotation: Rotation) -> Result<Self> {
             let card = open_card(path)?;
             let res = card.resource_handles().context("read KMS resources")?;
 
@@ -747,6 +827,7 @@ pub mod kms {
                 w,
                 h,
                 order,
+                rotation,
                 summary,
             };
             s.to_fastest()?;
@@ -755,6 +836,15 @@ pub mod kms {
 
         pub fn describe(&self) -> &str {
             &self.summary
+        }
+
+        /// Whether the display driver rests the panel in a low-power mode of
+        /// its own, as Qualcomm's does. MediaTek's has none, and turning its
+        /// panel off and on again to settle it leaves its display processor
+        /// waiting on a commit that never comes — its own log says
+        /// `mtk_atomic_commit timeout` — so the panel is left as it came up.
+        pub fn rests(&self) -> bool {
+            self.lp.is_some()
         }
 
         pub fn is_on(&self) -> bool {
@@ -841,9 +931,52 @@ pub mod kms {
         }
     }
 
+    /// Copy `canvas` into `dst`, whose rows are `pitch` bytes long, turned
+    /// by `rotation` and with its channels in `order`. Unturned, a row goes
+    /// across as it is; turned a quarter, a row of the turned picture is a
+    /// column of the one before it, which no prefetcher follows, so the
+    /// picture is read and written one tile at a time to keep both in the
+    /// cache.
+    fn turn(canvas: &Canvas, dst: &mut [u8], pitch: usize, rotation: Rotation, order: Order) {
+        const TILE: usize = 32;
+        let (w, h) = (canvas.w as usize, canvas.h as usize);
+        let row = w * 4;
+        if rotation == Rotation::None && order == Order::Rgba {
+            for y in 0..h {
+                dst[y * pitch..y * pitch + row].copy_from_slice(&canvas.data[y * row..(y + 1) * row]);
+            }
+            return;
+        }
+        let (dw, dh) = match rotation.quarter() {
+            true => (h, w),
+            false => (w, h),
+        };
+        for top in (0..dh).step_by(TILE) {
+            for left in (0..dw).step_by(TILE) {
+                for dy in top..(top + TILE).min(dh) {
+                    for dx in left..(left + TILE).min(dw) {
+                        let (x, y) = rotation.source(dx, dy, w, h);
+                        let at = y * row + x * 4;
+                        let mut pixel = [canvas.data[at], canvas.data[at + 1], canvas.data[at + 2], canvas.data[at + 3]];
+                        if order == Order::Bgra {
+                            pixel = [pixel[2], pixel[1], pixel[0], pixel[3]];
+                        }
+                        let out = dy * pitch + dx * 4;
+                        dst[out..out + 4].copy_from_slice(&pixel);
+                    }
+                }
+            }
+        }
+    }
+
     impl Surface for KmsSurface {
+        /// The size the pages are laid out at: the panel's own, turned when
+        /// they are turned against it.
         fn size(&self) -> (u32, u32) {
-            (self.w, self.h)
+            match self.rotation.quarter() {
+                true => (self.h, self.w),
+                false => (self.w, self.h),
+            }
         }
 
         /// A command-mode panel is sent a frame from one of its TE signals
@@ -856,26 +989,15 @@ pub mod kms {
         /// A display turned off comes on again with the frame, in the
         /// panel's preferred mode, as it first came up.
         fn present(&mut self, canvas: &Canvas) -> Result<()> {
-            if (canvas.w, canvas.h) != (self.w, self.h) {
-                return Err(anyhow!("canvas {}x{} does not match the display {}x{}", canvas.w, canvas.h, self.w, self.h));
+            let (w, h) = self.size();
+            if (canvas.w, canvas.h) != (w, h) {
+                return Err(anyhow!("canvas {}x{} does not match the display {w}x{h}", canvas.w, canvas.h));
             }
             let order = self.order;
             let buf = &self.bufs[self.back];
             let pitch = buffer::Buffer::pitch(&buf.db) as usize;
-            let row = self.w as usize * 4;
             let dst = unsafe { std::slice::from_raw_parts_mut(buf.map, buf.len) };
-            for y in 0..self.h as usize {
-                let src = &canvas.data[y * row..(y + 1) * row];
-                let out = &mut dst[y * pitch..y * pitch + row];
-                match order {
-                    Order::Rgba => out.copy_from_slice(src),
-                    Order::Bgra => {
-                        for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
-                            *o = [s[2], s[1], s[0], s[3]];
-                        }
-                    }
-                }
-            }
+            turn(canvas, dst, pitch, self.rotation, order);
             let mut req = atomic::AtomicModeReq::new();
             for &(plane, fb_prop) in &self.planes {
                 req.add_property(plane, fb_prop, property::Value::Framebuffer(Some(buf.fb)));

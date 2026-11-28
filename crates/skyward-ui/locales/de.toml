@@ -585,7 +585,7 @@ mount = "Einhängen"
 wipe = "Daten löschen"
 relabel = "SELinux-Kontexte reparieren"
 filesystems = "Dateisysteme"
-
+trace = "Ausführliche Protokolle"
 [home]
 tap_to_see_why = "Für Details tippen"
 no_second_system = "Kein Zweitsystem"

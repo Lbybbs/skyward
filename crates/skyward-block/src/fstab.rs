@@ -4,8 +4,59 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-/// Where the phone's own partitions keep the table.
-pub const FILES: [&str; 2] = ["/vendor/etc/fstab.qcom", "/odm/etc/fstab.qcom"];
+/// The folders a phone keeps its own table in, in the order its own init
+/// reads them.
+pub const FOLDERS: [&str; 2] = ["/vendor/etc", "/odm/etc"];
+
+/// Where the phone's own partitions keep the table, in the order to read
+/// them: the one named for the hardware the phone is — `fstab.qcom` on
+/// Qualcomm's, `fstab.mt6993` on MediaTek's — and then any other the phone's
+/// own build names, for a hardware name a recovery reads differently.
+pub fn files() -> Vec<PathBuf> {
+    let mut named = Vec::new();
+    for folder in FOLDERS {
+        let Ok(entries) = std::fs::read_dir(folder) else { continue };
+        named.extend(
+            entries
+                .filter_map(|e| e.ok())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|name| name.starts_with("fstab."))
+                .filter(|name| !["bak", "orig", "old"].iter().any(|suffix| name.ends_with(suffix)))
+                .map(|name| format!("{folder}/{name}")),
+        );
+    }
+    ordered(named, &hardware()).into_iter().map(PathBuf::from).collect()
+}
+
+/// The hardware the phone is, as the device tree names it, which is what its
+/// build names its tables after.
+fn hardware() -> String {
+    std::fs::read("/proc/device-tree/firmware/android/hardware")
+        .ok()
+        .and_then(|bytes| bytes.split(|b| *b == 0).next().map(<[u8]>::to_vec))
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_default()
+}
+
+/// The tables of `names` to read for a phone of `hardware`: the one named
+/// for it where the phone's build names one — `fstab.mt6993` on this
+/// MediaTek one — and every table there is where it names none, since a
+/// build that names no table for its hardware has the one it keeps.
+///
+/// The folders hold other tables beside it, of a storage the phone may not
+/// have and of the swap it may not use; reading those too would have the
+/// same mount point told of twice, and the wrong one first.
+fn ordered(names: Vec<String>, hardware: &str) -> Vec<String> {
+    let wanted = format!("fstab.{hardware}");
+    let mut mine: Vec<String> = names.iter().filter(|path| path.rsplit('/').next() == Some(wanted.as_str())).cloned().collect();
+    if !mine.is_empty() {
+        mine.sort();
+        return mine;
+    }
+    let mut all = names;
+    all.sort();
+    all
+}
 
 /// One filesystem the phone knows about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,11 +105,11 @@ pub fn entries(text: &str) -> Vec<Entry> {
 /// Every entry of the phone's own table, read from wherever the table is.
 fn table() -> Result<Vec<Entry>> {
     let mut out = Vec::new();
-    for file in FILES {
-        let text = match std::fs::read_to_string(file) {
+    for file in files() {
+        let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e).with_context(|| format!("read {file}")),
+            Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
         };
         out.extend(entries(&text));
     }
@@ -165,5 +216,24 @@ mod tests {
     fn comments_and_short_lines_are_passed_over() {
         assert!(entries("# nothing\n\n/dev/x /y f2fs rw\n").is_empty());
         assert_eq!(entries(TABLE).len(), 3);
+    }
+
+    #[test]
+    fn the_table_named_for_the_phones_hardware_is_read_first() {
+        let names = vec![
+            "/vendor/etc/fstab.emmc".to_string(),
+            "/vendor/etc/fstab.mt6993".to_string(),
+            "/vendor/etc/fstab.qcom".to_string(),
+        ];
+        assert_eq!(
+            ordered(names, "mt6993"),
+            ["/vendor/etc/fstab.mt6993"],
+            "the table named for the phone alone, and not the one a storage it may not have is in"
+        );
+        assert_eq!(
+            ordered(vec!["/vendor/etc/fstab.qcom".to_string(), "/odm/etc/fstab.qcom".to_string()], "mt6993"),
+            ["/odm/etc/fstab.qcom", "/vendor/etc/fstab.qcom"],
+            "a phone whose hardware names no table reads the ones it carries"
+        );
     }
 }

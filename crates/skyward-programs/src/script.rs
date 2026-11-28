@@ -96,6 +96,12 @@ pub fn read(text: &str) -> Result<Script> {
     let mut section = Section::None;
     for (number, words) in lines(text)? {
         let Some(first) = words.first() else { continue };
+        // init knows a `#` comment and nothing else, but OPPO's and OnePlus'
+        // builds write `//` for one: whole files of theirs are commented out
+        // that way, with no section in them at all.
+        if first.starts_with("//") {
+            continue;
+        }
         match first.as_str() {
             "import" => {
                 ensure!(words.len() == 2, "line {number}: an import names one script");
@@ -155,6 +161,37 @@ fn lines(text: &str) -> Result<Vec<(usize, Vec<String>)>> {
             ' ' | '\t' | '\r' => words.extend(word.take()),
             '#' if word.is_none() => {
                 while chars.next_if(|&c| c != '\n').is_some() {}
+            }
+            // OPPO's and OnePlus' builds write C's comments in their scripts
+            // as well as init's: a whole file of theirs may lie inside one,
+            // as the one that made this recovery's keys unreadable did.
+            '/' if chars.peek() == Some(&'/') && word.is_none() => {
+                chars.next();
+                while chars.next_if(|&c| c != '\n').is_some() {}
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                // A block comment holds no words, and may run over lines: the
+                // lines it runs over are counted as they go.
+                let mut closed = false;
+                while let Some(c) = chars.next() {
+                    match c {
+                        '\n' => {
+                            number += 1;
+                            began = number;
+                        }
+                        '*' if chars.peek() == Some(&'/') => {
+                            chars.next();
+                            closed = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                // A script of the phone's may leave its comment unclosed, as
+                // one of this recovery's does: what follows is taken as the
+                // comment it began, to the end of the script.
+                let _ = closed;
             }
             '"' => {
                 let quoted = word.get_or_insert_with(String::new);

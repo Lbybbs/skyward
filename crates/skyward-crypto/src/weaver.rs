@@ -97,6 +97,46 @@ fn value(read: &mut Reader) -> Result<Vec<u8>> {
 }
 
 /// The phone's weaver, as this program talks to it.
+/// The process serving the weaver, by the name of the program it runs.
+#[cfg(target_os = "android")]
+fn running() -> Option<u32> {
+    std::fs::read_dir("/proc").ok()?.flatten().find_map(|entry| {
+        let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+        let exe = std::fs::read_link(entry.path().join("exe")).ok()?;
+        let name = exe.file_name()?.to_string_lossy().to_string();
+        name.contains("weaver-service").then_some(pid)
+    })
+}
+
+/// Start the weaver again, for one that took its hold on the secure world
+/// before what it keeps its slots in was mounted: it is ended, the program
+/// that supervises it starts it again, and this waits until the one serving
+/// the service is not the one ended.
+#[cfg(target_os = "android")]
+pub fn start_again() -> anyhow::Result<()> {
+    let Some(was) = running() else { return Ok(()) };
+    // The signal is the polite one, so that the program ends its own hold on
+    // the secure world rather than leaving it to the kernel.
+    unsafe { libc::kill(was as i32, libc::SIGTERM) };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if let Some(now) = running() {
+            if now != was {
+                // Registration follows the start by a moment.
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                return Ok(());
+            }
+        }
+    }
+    anyhow::bail!("the weaver did not start again")
+}
+
+/// Where a weaver keeps its slots, by the names Android's builds give them: a
+/// recovery reads none of them itself, but one that answers nothing of itself
+/// is one whose slots cannot be read, and which of these is there says why.
+const KEEPING: [&str; 3] = ["/mnt/vendor/persist/weaver", "/mnt/vendor/persist", "/data/vendor/weaver"];
+
 #[cfg(target_os = "android")]
 pub struct Weaver<'a> {
     device: skyward_binder::driver::Handle<'a>,
@@ -111,16 +151,68 @@ impl<'a> Weaver<'a> {
         Ok(Weaver { device })
     }
 
+    /// What the weaver keeps its slots in, said once for a start of the
+    /// recovery: the pages ask again every second, and what is there to be
+    /// read does not change between them.
+    fn report_once() {
+        static SAID: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        if SAID.set(()).is_ok() {
+            #[cfg(target_os = "android")]
+            let _ = skyward_sys::kmsg(&format!("for the weaver's slots: {}", Weaver::describe()));
+        }
+    }
+
+    /// What the weaver keeps its slots in, as the recovery finds it: a weaver
+    /// that answers nothing of itself is one whose slots cannot be read, and
+    /// where they are kept is what says why.
+    pub fn describe() -> String {
+        use std::os::unix::fs::MetadataExt;
+        let mut said = String::new();
+        for path in KEEPING {
+            match std::fs::metadata(path) {
+                Ok(meta) => {
+                    said.push_str(&format!("{path} is there, {:o}, {}:{}", meta.mode() & 0o7777, meta.uid(), meta.gid()));
+                    if meta.is_dir() {
+                        let mut shown = Vec::new();
+                        if let Ok(entries) = std::fs::read_dir(path) {
+                            for entry in entries.flatten().take(6) {
+                                let name = entry.file_name().to_string_lossy().to_string();
+                                let mode = entry.metadata().map(|m| format!("{:o}", m.mode() & 0o7777)).unwrap_or_default();
+                                shown.push(format!("{name}:{mode}"));
+                            }
+                        }
+                        said.push_str(&format!(" holding [{}]", shown.join(", ")));
+                    }
+                    said.push_str("; ");
+                }
+                Err(e) => said.push_str(&format!("{path} cannot be read ({e}); ")),
+            }
+        }
+        said
+    }
+
     pub fn config(&self) -> Result<Config> {
-        let reply = self.device.transact(GET_CONFIG, &ask_config()).context("ask the weaver about itself")?;
-        config(&mut reply.read())
+        let reply = match skyward_binder::ask(&self.device, GET_CONFIG, &ask_config()) {
+            Ok(reply) => reply,
+            Err(e) => {
+                Self::report_once();
+                return Err(e).context("ask the weaver about itself");
+            }
+        };
+        match config(&mut reply.read()) {
+            Ok(config) => Ok(config),
+            Err(e) => {
+                Self::report_once();
+                Err(e).context("ask the weaver about itself")
+            }
+        }
     }
 
     /// The value `slot` keeps behind `key`. A wrong key is counted against
     /// the slot by the secure element, so this is not something to call
     /// twice over on a guess.
     pub fn read(&self, slot: u32, key: &[u8]) -> Result<Vec<u8>> {
-        let reply = self.device.transact(READ, &ask_value(slot, key)).with_context(|| format!("read slot {slot} of the weaver"))?;
+        let reply = skyward_binder::ask(&self.device, READ, &ask_value(slot, key)).with_context(|| format!("read slot {slot} of the weaver"))?;
         value(&mut reply.read())
     }
 }

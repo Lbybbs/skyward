@@ -153,6 +153,12 @@ pub struct Phone {
     pub programs: Vec<Program>,
     pub actions: Vec<Action>,
     pub services: Vec<Service>,
+    /// The scripts the phone carries that init's own reading of them would
+    /// not take, as OPPO's and OnePlus' builds write both C's comments and
+    /// init's in one script and put a line outside every section: init turns
+    /// the whole script away and the phone starts without what it says, and
+    /// so does this, the names kept to be said.
+    pub unreadable: Vec<String>,
 }
 
 impl Phone {
@@ -168,7 +174,8 @@ impl Phone {
                 None => properties.remove(name),
             };
         }
-        let mut phone = Phone { partitions, properties, bundle: bundle.map(Path::to_path_buf), programs: Vec::new(), actions: Vec::new(), services: Vec::new() };
+        let mut phone =
+            Phone { partitions, properties, bundle: bundle.map(Path::to_path_buf), programs: Vec::new(), actions: Vec::new(), services: Vec::new(), unreadable: Vec::new() };
         phone.read_scripts()?;
         phone.read_descriptions()?;
         Ok(phone)
@@ -316,7 +323,13 @@ impl Phone {
                 Err(e) if e.kind() == ErrorKind::NotFound => continue,
                 Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
             };
-            let script = script::read(&text).with_context(|| format!("read {path}"))?;
+            let script = match script::read(&text) {
+                Ok(script) => script,
+                Err(_) => {
+                    self.unreadable.push(path.clone());
+                    continue;
+                }
+            };
             waiting.extend(script.imports.iter().filter_map(|import| self.expand(import)));
             self.actions.extend(script.actions);
             for mut program in script.programs {

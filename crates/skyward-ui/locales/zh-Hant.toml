@@ -580,7 +580,7 @@ mount = "掛載"
 wipe = "清除資料"
 relabel = "修復 SELinux 上下文"
 filesystems = "檔案系統"
-
+trace = "詳細日誌"
 [home]
 tap_to_see_why = "點按查看原因"
 no_second_system = "未安裝第二系統"

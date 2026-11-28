@@ -49,6 +49,47 @@ fn methods() -> Result<Methods> {
     Ok(methods_of(sdk.parse().with_context(|| format!("{SDK} is {sdk:?}"))?))
 }
 
+/// How the directory of this recovery numbers its methods: by the version
+/// its property files report, which the numbering has followed since Android
+/// 16 declared the two lookups. Whether the directory takes the mark the
+/// recovery's own copy of libbinder writes is a different matter, settled by
+/// each call in [`with_mark`].
+#[cfg(target_os = "android")]
+fn methods_of_this(_binder: &crate::driver::Binder) -> Result<Methods> {
+    methods()
+}
+
+/// The mark the directory takes, once it has answered under one.
+#[cfg(target_os = "android")]
+static MARK: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+
+/// Do `run` with a call marked as this recovery's own copy of libbinder writes
+/// it, and, where the directory turns that away, as the system's copy does: a
+/// directory built for the system alone answers nothing of the recovery's
+/// mark, and turns every transaction away with a failed one — the OnePlus Ace
+/// 6 Ultra's does, its directory being the system's.
+#[cfg(target_os = "android")]
+fn with_mark<T>(run: impl Fn(i32) -> Result<T>) -> Result<T> {
+    let first = *MARK.get().unwrap_or(&crate::parcel::HEADER_RECOVERY);
+    match run(first) {
+        Ok(value) => Ok(value),
+        Err(e) => {
+            let other = match first == crate::parcel::HEADER_RECOVERY {
+                true => crate::parcel::HEADER_SYSTEM,
+                false => crate::parcel::HEADER_RECOVERY,
+            };
+            match run(other) {
+                Ok(value) => {
+                    let _ = MARK.set(other);
+                    let _ = skyward_sys::kmsg("the directory answers under another copy's mark, not the recovery's");
+                    Ok(value)
+                }
+                Err(_) => Err(e),
+            }
+        }
+    }
+}
+
 /// Every dump priority a service can register at, and the one a service
 /// registers at that asks for none.
 const DUMP_PRIORITY_ALL: i32 = 0b1111;
@@ -84,16 +125,44 @@ pub fn version(service: &crate::driver::Handle, interface: &str) -> Result<i32> 
 /// registered it.
 #[cfg(target_os = "android")]
 pub fn find<'a>(binder: &'a crate::driver::Binder, name: &str) -> Result<Option<crate::driver::Handle<'a>>> {
-    let directory = binder.directory()?;
-    let mut call = Parcel::call(DIRECTORY);
-    call.string(name);
-    let reply = directory.transact(methods()?.check_service, &call).with_context(|| format!("look up {name}"))?;
-    let mut read = reply.read();
-    status::ok(&mut read).with_context(|| format!("look up {name}"))?;
-    match read.object().with_context(|| format!("read what the directory answered for {name}"))? {
-        Some(handle) => Ok(Some(crate::driver::Handle::hold(binder, handle)?)),
-        None => Ok(None),
-    }
+    let methods = methods_of_this(binder)?;
+    let found = with_mark(|mark| {
+        let directory = binder.directory()?;
+        let mut call = Parcel::call_marked(mark, DIRECTORY);
+        call.string(name);
+        let reply = directory.transact(methods.check_service, &call).with_context(|| format!("look up {name}"))?;
+        let mut read = reply.read();
+        status::ok(&mut read).with_context(|| format!("look up {name}"))?;
+        let number = read.object().with_context(|| format!("read what the directory answered for {name}"))?;
+        // The share is taken while the reply that carried it is still held:
+        // one taken after the reply goes back is no share at all.
+        match number {
+            Some(number) => {
+                binder.acquire(number)?;
+                Ok(Some(number))
+            }
+            None => Ok(None),
+        }
+    })?;
+    Ok(found.map(|number| crate::driver::Handle::held(binder, number)))
+}
+
+/// Every name registered with the directory, the directory's own among
+/// them.
+#[cfg(target_os = "android")]
+pub fn names(binder: &crate::driver::Binder) -> Result<Vec<String>> {
+    let methods = methods_of_this(binder)?;
+    with_mark(|mark| {
+        let directory = binder.directory()?;
+        let mut call = Parcel::call_marked(mark, DIRECTORY);
+        call.i32(DUMP_PRIORITY_ALL);
+        let reply = directory.transact(methods.list_services, &call).context("list what has registered")?;
+        let mut read = reply.read();
+        status::ok(&mut read).context("list what has registered")?;
+        let count = read.i32().context("read how many have registered")?;
+        anyhow::ensure!(count >= 0, "the directory says {count} have registered");
+        (0..count).map(|_| read.string().context("read a registered name")).collect()
+    })
 }
 
 /// Register the object this program serves under `number`, through
@@ -108,23 +177,17 @@ pub fn add(binder: &crate::driver::Binder, name: &str, number: u64) -> Result<()
     call.object(number);
     call.bool(false);
     call.i32(DUMP_PRIORITY_DEFAULT);
-    let reply = directory.transact(methods()?.add_service, &call).with_context(|| format!("register {name}"))?;
+    let methods = methods_of_this(binder)?;
+    let reply = with_mark(|mark| {
+        let directory = binder.directory()?;
+        let mut call = Parcel::call_marked(mark, DIRECTORY);
+        call.string(name);
+        call.object(number);
+        call.bool(false);
+        call.i32(DUMP_PRIORITY_DEFAULT);
+        directory.transact(methods.add_service, &call).with_context(|| format!("register {name}"))
+    })?;
     status::ok(&mut reply.read()).with_context(|| format!("register {name}"))
-}
-
-/// Every name registered with the directory, the directory's own among
-/// them.
-#[cfg(target_os = "android")]
-pub fn names(binder: &crate::driver::Binder) -> Result<Vec<String>> {
-    let directory = binder.directory()?;
-    let mut call = Parcel::call(DIRECTORY);
-    call.i32(DUMP_PRIORITY_ALL);
-    let reply = directory.transact(methods()?.list_services, &call).context("list what has registered")?;
-    let mut read = reply.read();
-    status::ok(&mut read).context("list what has registered")?;
-    let count = read.i32().context("read how many have registered")?;
-    anyhow::ensure!(count >= 0, "the directory says {count} have registered");
-    (0..count).map(|_| read.string().context("read a registered name")).collect()
 }
 
 /// The process that serves an object.
@@ -148,13 +211,16 @@ pub fn interface(service: &crate::driver::Handle) -> Result<String> {
 /// see described.
 #[cfg(target_os = "android")]
 pub fn declared(binder: &crate::driver::Binder, name: &str) -> Result<bool> {
-    let directory = binder.directory()?;
-    let mut call = Parcel::call(DIRECTORY);
-    call.string(name);
-    let reply = directory.transact(methods()?.is_declared, &call).with_context(|| format!("ask whether {name} is described"))?;
-    let mut read = reply.read();
-    status::ok(&mut read).with_context(|| format!("ask whether {name} is described"))?;
-    read.bool().with_context(|| format!("read whether {name} is described"))
+    let methods = methods_of_this(binder)?;
+    with_mark(|mark| {
+        let directory = binder.directory()?;
+        let mut call = Parcel::call_marked(mark, DIRECTORY);
+        call.string(name);
+        let reply = directory.transact(methods.is_declared, &call).with_context(|| format!("ask whether {name} is described"))?;
+        let mut read = reply.read();
+        status::ok(&mut read).with_context(|| format!("ask whether {name} is described"))?;
+        read.bool().with_context(|| format!("read whether {name} is described"))
+    })
 }
 
 #[cfg(test)]
