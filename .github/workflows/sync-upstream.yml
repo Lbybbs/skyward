@@ -1,24 +1,24 @@
 name: Sync upstream
 
-# 每天把上游 kirklin/skyward 的 main 合并进本分支，合并成功后再按需构建
-# 我们关心的机型镜像。
+# 把上游 kirklin/skyward 的 main 合并进本分支，然后立刻构建我们关心的机型。
 #
-# 为什么不直接 rebase：
-#   rebase 会改写本分支历史，需要 force push；一旦有人（或 CI）同时推送就
-#   容易丢东西。合并更稳妥，冲突时这里会失败并把信息留在日志里，由人处理。
+# 这就是「自动适配」的闭环：合并保留我们的适配（merge，不改历史），
+# 构建验证适配在上游新代码下仍然成立；任一步失败都说明需要人看一眼。
+#
+# 为什么用 merge 而不是 rebase：rebase 要 force push 改写历史，冲突时更危险。
 
 on:
   schedule:
-    # 每天 03:17（北京时间）跑一次，避开整点的高峰
+    # 每天 03:17（北京时间）
     - cron: "17 19 * * *"
   workflow_dispatch:
     inputs:
       devices:
-        description: 合并成功后要构建的机型代号，逗号分隔；留空表示不构建
+        description: 要构建的机型代号，逗号分隔；留空用默认（iceland）
         required: false
-        default: "iceland"
+        default: ""
       merge_only:
-        description: 只合并、不触发构建
+        description: 只合并上游，不触发构建
         type: boolean
         required: false
         default: false
@@ -33,14 +33,13 @@ concurrency:
 
 jobs:
   sync:
-    name: Merge upstream into this branch
+    name: Merge upstream and build
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
-          # 用内置 token 推回本仓库，不需要额外的个人令牌
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Point at the upstream and fetch it
@@ -54,14 +53,14 @@ jobs:
           git config user.name "skyward-sync"
           git config user.email "skyward-sync@users.noreply.github.com"
           if git merge-base --is-ancestor upstream/main HEAD; then
-            echo "上游没有新提交"
+            echo "上游没有新提交，仍然构建一次以确认适配可用"
             echo "merged=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "上游有 $(git rev-list --count HEAD..upstream/main) 个新提交"
-          # [skip ci]：只有合并的话不必触发一次全机型构建
+          # [skip ci]：合并本身不触发全机型构建，下面只构建我们关心的机型
           if ! git merge --no-edit -m "chore: sync upstream [skip ci]" upstream/main; then
-            echo "::error::合并 upstream/main 时冲突，需要在本分支手动解决后重跑"
+            echo "::error::合并 upstream/main 冲突：本分支的适配与上游改动撞在同一处，需要手动解决后重跑"
             git merge --abort || true
             exit 1
           fi
@@ -69,12 +68,24 @@ jobs:
           echo "merged=true" >> "$GITHUB_OUTPUT"
 
       - name: Build the devices we asked for
-        if: steps.merge.outputs.merged == 'true' && inputs.merge_only != true && inputs.devices != ''
+        if: ${{ inputs.merge_only != true }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEVICES: ${{ inputs.devices || 'iceland' }}
+          DEVICES: ${{ inputs.devices != '' && inputs.devices || 'iceland' }}
+          REF: ${{ github.ref_name }}
         run: |
+          set -e
           for device in $(echo "$DEVICES" | tr ',' ' '); do
+            if [ ! -f "devices/$device.toml" ]; then
+              echo "::error::devices/$device.toml 不在仓库里"
+              exit 1
+            fi
             echo "触发 $device 的构建"
-            gh workflow run build.yml --ref "${{ github.ref_name }}" -f "device=$device" || exit 1
+            gh workflow run build.yml --ref "$REF" -f "device=$device"
           done
+
+      - name: Say what happened
+        if: always()
+        run: |
+          echo "合并结果: ${{ steps.merge.outputs.merged }}"
+          echo "构建触发: ${{ inputs.merge_only != true }}"
