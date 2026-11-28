@@ -123,8 +123,6 @@ pub fn props(_prefix: &str) -> Vec<(String, String)> {
 #[cfg(target_os = "android")]
 pub fn set_prop(name: &str, value: &str) -> Result<()> {
     use std::ffi::CString;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
     let (k, v) = (CString::new(name)?, CString::new(value)?);
     if unsafe { libc::__system_property_set(k.as_ptr(), v.as_ptr()) } != 0 {
         bail!("init refused {name}={value}");

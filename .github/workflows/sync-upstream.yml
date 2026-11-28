@@ -80,8 +80,13 @@ jobs:
               echo "::error::devices/$device.toml 不在仓库里"
               exit 1
             fi
-            echo "触发 $device 的构建"
-            gh workflow run build.yml --ref "$REF" -f "device=$device"
+            if [ "$device" = "iceland" ]; then
+              echo "触发 iceland 的构建（用仓库里的底包资产）"
+              gh workflow run build-iceland.yml --ref "$REF"
+            else
+              echo "触发 $device 的构建（用厂商的临时链接）"
+              gh workflow run build.yml --ref "$REF" -f "device=$device"
+            fi
           done
 
       - name: Say what happened

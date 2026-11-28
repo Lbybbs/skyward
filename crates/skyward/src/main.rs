@@ -678,13 +678,6 @@ const RECOVERY_LIBRARIES: &str = "/system/lib64";
 #[cfg(target_os = "android")]
 const LOGD_READY: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Give the recovery's own logd the libraries of the installed system it
-/// loads, and start it at once rather than on init's next try, so that it
-/// keeps what the phone's own programs log from their start. Each library
-/// is copied beside the recovery's own under a name of its own and then
-/// renamed into place, so a logd an earlier run of the recovery service
-/// started keeps the copy it has open.
-
 /// The sockets init makes for logd, by the names it gives them, the kinds
 /// they are and the modes every program is given them under.
 #[cfg(target_os = "android")]
@@ -742,6 +735,12 @@ fn start_logd_itself() -> Result<()> {
     cmd.spawn().context("start logd")?;
     skyward_sys::wait_prop("logd.ready", "true", LOGD_READY)
 }
+/// Give the recovery's own logd the libraries of the installed system it
+/// loads, and start it at once rather than on init's next try, so that it
+/// keeps what the phone's own programs log from their start. Each library
+/// is copied beside the recovery's own under a name of its own and then
+/// renamed into place, so a logd an earlier run of the recovery service
+/// started keeps the copy it has open.
 #[cfg(target_os = "android")]
 fn start_logd(logd: &skyward_config::Logd) -> Result<()> {
     for library in &logd.libraries {

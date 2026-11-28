@@ -121,12 +121,12 @@ pub fn start_again() -> anyhow::Result<()> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     while std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(200));
-        if let Some(now) = running() {
-            if now != was {
-                // Registration follows the start by a moment.
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                return Ok(());
-            }
+        if let Some(now) = running()
+            && now != was
+        {
+            // Registration follows the start by a moment.
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            return Ok(());
         }
     }
     anyhow::bail!("the weaver did not start again")

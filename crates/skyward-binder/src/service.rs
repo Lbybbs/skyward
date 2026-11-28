@@ -171,12 +171,6 @@ pub fn names(binder: &crate::driver::Binder) -> Result<Vec<String>> {
 /// a hardware service only where the phone's description names it.
 #[cfg(target_os = "android")]
 pub fn add(binder: &crate::driver::Binder, name: &str, number: u64) -> Result<()> {
-    let directory = binder.directory()?;
-    let mut call = Parcel::call(DIRECTORY);
-    call.string(name);
-    call.object(number);
-    call.bool(false);
-    call.i32(DUMP_PRIORITY_DEFAULT);
     let methods = methods_of_this(binder)?;
     let reply = with_mark(|mark| {
         let directory = binder.directory()?;

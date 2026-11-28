@@ -334,7 +334,7 @@ impl<'a> KeyMint<'a> {
         call.blob(input);
         call.none();
         call.none();
-        let reply = skyward_binder::ask(&operation, UPDATE, &call).context("feed the decryption")?;
+        let reply = skyward_binder::ask(operation, UPDATE, &call).context("feed the decryption")?;
         let mut read = reply.read();
         status::ok(&mut read).context("feed the decryption")?;
         read.blob().context("read what the decryption gave back")
@@ -347,14 +347,14 @@ impl<'a> KeyMint<'a> {
         call.none();
         call.none();
         call.opt_blob(None);
-        let reply = skyward_binder::ask(&operation, FINISH, &call).context("close the decryption")?;
+        let reply = skyward_binder::ask(operation, FINISH, &call).context("close the decryption")?;
         let mut read = reply.read();
         status::ok(&mut read).context("close the decryption, which is where a wrong key is refused")?;
         read.blob().context("read what the decryption ended with")
     }
 
     fn abort(&self, operation: &Handle) -> Result<()> {
-        let reply = skyward_binder::ask(&operation, ABORT, &Parcel::call(OPERATION)).context("drop the decryption")?;
+        let reply = skyward_binder::ask(operation, ABORT, &Parcel::call(OPERATION)).context("drop the decryption")?;
         status::ok(&mut reply.read()).context("drop the decryption")
     }
 

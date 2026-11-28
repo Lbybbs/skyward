@@ -184,7 +184,7 @@ impl<'a> Gatekeeper<'a> {
         let what = "have the secure world check the credential";
         match self {
             Gatekeeper::Newer(device) => {
-                let reply = skyward_binder::ask(&device, VERIFY, &ask(slot, enrolled, password)).context(what)?;
+                let reply = skyward_binder::ask(device, VERIFY, &ask(slot, enrolled, password)).context(what)?;
                 note(&mut reply.read())
             }
             Gatekeeper::Older(device) => {
