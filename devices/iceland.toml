@@ -1,0 +1,117 @@
+# Skyward 设备配置：一加平板 3 Pro (iceland / OPD2513)
+#
+# 本版基于最贴近的现成移植重写：
+#   AHin16/skyward —— 一加平板 2 Pro（erhai / OP615EL1）的 Skyward 移植。
+#     * 基于上游 v0.5.2，功能最全（15 语言、双系统、搜索）；
+#     * 已集成一加 15（liyongshun114514/skyward）的全部平台修复；
+#     * 已在真机验证「进入 Recovery + 解密 /data」，ColorOS 16 底包；
+#     * 已实现 [touch] rotation 触摸旋转 + 横屏双栏 UI —— 这正是平板必需、
+#       而此前判断要自己写的部分。
+#   erhai 与 iceland 同为平板：横屏、2400x3392 LCD、density 420、ColorOS 16，
+#   因此以 erhai.toml 为模板，而非手机的 plk110.toml。
+#
+# 三个待真机确认项（标 TODO(iceland)）：
+#   1. 触控驱动型号（erhai 是 NT36536，iceland 可能不同）
+#   2. rotation 方向（90 还是 270）
+#   3. WLAN 固件名
+
+[device]
+# device_identity() 会把 codename 写进所有 ro.product.*device，OTA 包靠它识别机型。
+# 从官方 OTA 元数据确认：post-build=OnePlus/OPD2513/OP6547L1:17/...
+#   PRODUCT=OPD2513（型号），DEVICE=OP6547L1（写入 ro.product.device 的值）。
+# 因此 codename 用 OP6547L1，与 erhai 用 OP615EL1 的做法一致。
+codename = "OP6547L1"
+brand = "OnePlus"
+model = "OnePlus Pad 3 Pro"
+ab = true
+soc = { hans = "第五代骁龙®8至尊版移动平台", hant = "Snapdragon® 8 Elite Gen 5 行動平台", en = "Snapdragon® 8 Elite Gen 5 Mobile Platform" }
+# 一加机型用 ro.build.display.id 表示系统版本（erhai / plk110 已验证）
+os_version_prop = "ro.build.display.id"
+
+[display]
+# LineageOS iceland device.mk / erhai 实测：2400x3392 @ 420dpi，13.2 英寸。
+# 注意这里填的是竖屏像素；DRM 上报的是横屏 surface（3392x2400），
+# 触摸坐标由下面的 rotation 转换到该 surface（见 input/coordinates.rs）。
+width = 2400
+height = 3392
+density = 420
+diagonal = 13.2
+corner_radius = 0
+
+[touch]
+# TODO(iceland): 方向先用 270（与 erhai 一致、且系统属性 ORIENTATION_270）。
+# 若真机触摸左右镜像/上下颠倒，改成 90 / 180 / 0 之一（配置校验只允许这四个值）。
+# erhai 的推导：NT36536 报竖屏轴，面板横屏扫描，(u,v)->(v,1-u)，即 270。
+rotation = 270
+# 若触控需在设备节点出现后写寄存器再上报，按官方 recovery 的 rc 补齐 writes。
+
+[modules]
+sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
+# erhai 的平板方案很简洁：msm_drm 出图 + NT36536 直报坐标，不需要手机的
+# HBP（oplus_hbp_core / hbp5-service）与 eSE / NFC 节点。
+# TODO(iceland): erhai 用 oplus_bsp_tp_nt36536_noflash；iceland 的
+# modules.load.recovery 里出现 synaptics_tcm2 / ft3518 / nt36672c / gt9916 等。
+# 从官方 recovery 的 modules.load.recovery 确认实际型号后替换。
+load = ["msm_drm", "oplus_bsp_tp_nt36536_noflash"]
+
+# 平板 no Weaver/eSE/NFC 处于活动状态（erhai 明确注明「do not copy the
+# phone's NXP services」）。解密走高通 KeyMint + Gatekeeper 即可。
+# 若从官方 VINTF 发现 iceland 确有 eSE/Weaver，再按 plk110 补 owners 与 service：
+#   [[owners]]  user="nfc"  group="nfc"  mode=0o660  paths=["/dev/nq-nci"]
+#   [[service]] path="/odm/bin/hw/vendor-oplus-hardware-touch-V2-hbp5-service" ...
+
+# 高通平台把 WLAN 固件放在 modem 分区（erhai 同款）
+[firmware]
+partition = "modem"
+
+[partitions]
+# erhai 实测：WLAN 模块依赖跨分区（rfkill 在 system_dlkm），四个来源都要挂。
+mounted = ["persist", "vendor_dlkm", "system_dlkm"]
+
+# init.qti.kernel.rc 的 kernel-post-boot 服务，保留其真实组别
+[[service]]
+path = "/vendor/bin/sh"
+args = ["/vendor/bin/init.kernel.post_boot.sh"]
+libraries = ["/system/lib64", "/vendor/lib64"]
+oneshot = true
+user = "root"
+groups = ["root", "system", "wakelock", "graphics"]
+
+[wlan]
+modules = ["rfkill", "cnss2", "qca_cld3_peach_v2"]
+writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
+# TODO(iceland): 固件名按 qca_cld3_peach_v2.ko 实际索取核对；
+# erhai 的配置里此文件为 optional，缺失即跳过，不会挡住整个 WLAN。
+firmware = [{ name = "wlan/WCNSS_qcom_cfg.ini", path = "/mnt/vendor/persist/wlan/WCNSS_qcom_cfg.ini", optional = true }]
+interface = "wlan0"
+supplicant = "/vendor/bin/hw/wpa_supplicant"
+libraries = ["/system/lib64", "/vendor/lib64", "/odm/lib64"]
+service = "android.hardware.wifi.supplicant.ISupplicant/default"
+# 一加/OPPO 的探测域名（erhai 实测可用）
+probe = "http://conn1.oppomobile.com/generate_204"
+
+# 平板无蜂窝、无 IMEI：不备份 modemst1/modemst2，只留校准分区。
+# 注意 erhai 原配置未改此项；iceland 为 Wi-Fi only，按此前调研调整。
+[backup]
+efs = ["persist", "fsg", "fsc"]
+data_skipped = [
+    "vendor/tzstorage",
+    "vendor/qtee",
+    "vendor/secure_element",
+    "vendor/tui",
+    "vendor/shsusr",
+    "vendor/fingerprint",
+    "vendor/fingerprint_ori",
+]
+
+[wipe]
+logs = [
+    "/data/vendor/tombstones",
+    "/data/vendor/ramdump",
+    "/data/vendor/ramdump_ssr",
+    "/data/vendor/ssrdump",
+    "/data/vendor/log",
+    "/data/vendor/olog",
+    "/data/vendor/wifi",
+    "/data/vendor/dumpsys",
+]

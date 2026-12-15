@@ -1,0 +1,21 @@
+{
+  "upstream": {
+    "repository": "https://github.com/kirklin/skyward",
+    "version": "v0.6.1",
+    "commit": "fdabdfe6ff9844f93cf4c0b193b1e454d8dbd745"
+  },
+  "integrated": {
+    "repository": "https://github.com/AHin16/skyward",
+    "commit": "427acf8affb8f07feb02119f931f16a5a9ec9836"
+  },
+  "stock_recovery": {
+    "file": "recovery.img",
+    "sha256": "3f838f5cc0881e41eac05202070984690fa2e049d0f4fdb5689f3eb60623a2a2"
+  },
+  "device": {
+    "model": "OnePlus Pad 3 Pro",
+    "codename": "iceland",
+    "ota_device": "OP6547L1",
+    "system": "OPD2513_17.0.2.300(CN01)"
+  }
+}

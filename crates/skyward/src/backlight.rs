@@ -44,6 +44,10 @@ impl Backlight {
     }
 }
 
+/// The external LED controllers a Pad's LCD panel names, whose stock exposes
+/// one range rather than the OLED normal range below its HBM range.
+const LED_CONTROLLERS: [&str; 2] = ["oplus,bl-use-ktz8868-ic-ctrl", "oplus,bl-use-ktz8869-ic-ctrl"];
+
 const NORMAL_MAX: [(&str, &str); 4] = [
     ("mi,normal-max-brightness-clone", "mi,max-brightness-clone"),
     ("mi,max-brightness-normal", "qcom,mdss-dsi-bl-max-level"),
@@ -65,9 +69,11 @@ fn normal_max(max: u32, param: &Path, soc: &Path) -> Result<u32> {
         Ok(u32::from_be_bytes(cell))
     };
     let range = NORMAL_MAX.iter().find(|(normal, _)| node.join(normal).exists());
-    // The Pad 2 Pro's LCD uses an external KTZ8868 LED controller. Stock
-    // exposes one 0..2047 range, without an OLED normal/HBM split.
-    if range.is_none() && node.join("oplus,bl-use-ktz8868-ic-ctrl").exists() {
+    // The Pad 2 Pro's LCD uses an external KTZ8868 LED controller and the Pad 3
+    // Pro's a KTZ8869. Stock exposes one range, without the OLED normal/HBM
+    // split the properties above describe.
+    let led = LED_CONTROLLERS.iter().any(|controller| node.join(controller).exists());
+    if range.is_none() && led {
         ensure!(cell("qcom,mdss-dsi-bl-max-level")? > 0 && max > 0, "panel {name}: empty LCD backlight range");
         return Ok(max);
     }
@@ -121,19 +127,25 @@ mod tests {
     }
 
     #[test]
-    fn erhai_lcd_brightness_and_wake_use_its_led_controller_range() {
-        let root = fixture();
-        let r = root.path();
-        let panel = r.join("soc/display").join(PANEL);
-        fs::remove_file(panel.join("oplus,dsi-bl-normal-max-level")).unwrap();
-        fs::write(panel.join("oplus,bl-use-ktz8868-ic-ctrl"), []).unwrap();
-        fs::write(panel.join("qcom,mdss-dsi-bl-max-level"), 2047u32.to_be_bytes()).unwrap();
-        fs::write(r.join("backlight/panel0-backlight/max_brightness"), "2047\n").unwrap();
-        let mut light = open(r).unwrap();
-        assert_eq!(light.top, 2047);
-        for (level, expected) in [(Some(1.0), 2047), (Some(0.7), 1433), (None, 0), (Some(0.7), 1433)] {
-            light.show(level).unwrap();
-            assert_eq!(light.level, expected);
+    fn a_pads_lcd_brightness_uses_its_led_controller_range() {
+        // The Pad 2 Pro names a KTZ8868 over a 0..2047 range, the Pad 3 Pro a
+        // KTZ8869 over 0..4095: either way the whole range is the normal one.
+        for (controller, top) in [("oplus,bl-use-ktz8868-ic-ctrl", 2047u32), ("oplus,bl-use-ktz8869-ic-ctrl", 4095)] {
+            let root = fixture();
+            let r = root.path();
+            let panel = r.join("soc/display").join(PANEL);
+            fs::remove_file(panel.join("oplus,dsi-bl-normal-max-level")).unwrap();
+            fs::write(panel.join(controller), []).unwrap();
+            fs::write(panel.join("qcom,mdss-dsi-bl-max-level"), top.to_be_bytes()).unwrap();
+            fs::write(r.join("backlight/panel0-backlight/max_brightness"), format!("{top}\n")).unwrap();
+            let mut light = open(r).unwrap();
+            assert_eq!(light.top, top);
+            for (level, expected) in [(Some(1.0), top), (None, 0), (Some(1.0), top)] {
+                light.show(level).unwrap();
+                assert_eq!(light.level, expected);
+            }
+            light.show(Some(0.5)).unwrap();
+            assert!(light.level > 0 && light.level < top, "{controller}: {} is not inside 0..{top}", light.level);
         }
     }
 

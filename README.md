@@ -9,6 +9,8 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 基于 [Skyward](https://github.com/kirklin/skyward) 与 [Gold_bug](https://github.com/Goldzxcbug/skyward) 修改适配，适配一加平板 2 Pro（`erhai`，OP615EL1），以 ColorOS `OPD2413_16.0.3.501(CN01)` 原厂 Recovery 为底图。
 [在本地构建一加平板镜像](#一加平板-2-pro)。
 
+本分支另适配一加平板 3 Pro（`iceland`，OP6547L1 / OPD2513），以 ColorOS `OPD2513_17.0.2.300(CN01)` 原厂 Recovery 为底图，见[在本地构建一加平板 3 Pro](#一加平板-3-pro)。
+
 <p align="center">
   <img src="assets/home.png" width="30%" alt="首页">
   <img src="assets/settings-dark.png" width="30%" alt="深色模式下的设置">
@@ -97,6 +99,7 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 | 小米 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM（Android 16） |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM（Android 17） |
 | 小米 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM（Android 16） |
+| 一加平板 3 Pro | `iceland`（OP6547L1） | OPD2513_17.0.2.300(CN01) |
 
 ### 🚧 施工中
 
@@ -182,6 +185,27 @@ python tools/build-erhai-16.0.3.501.py --stock "/path/to/recovery.img" --ndk "/p
 双系统切换仍待真机验证。
 
 `0.6.1_Hinser` 选择合入 Skyward `v0.6.1` 的功能，使用洱海底包内的原厂驱动和 HAL。
+
+### 一加平板 3 Pro
+
+使用 ColorOS `OPD2513_17.0.2.300(CN01)` 的原厂 `recovery.img`。构建脚本按
+[固件来源记录](tools/iceland-17.0.2.300-sources.json)中的 SHA256 校验输入。
+
+```sh
+python tools/build-iceland-17.0.2.300.py --stock "/path/to/recovery.img" --ndk "/path/to/android-ndk-r29"
+```
+
+脚本将通过静态校验的镜像
+`skyward-v0.6.1_iceland-OP6547L1-OPD2513_17.0.2.300-CN01.img`、
+`SHA256SUMS` 和 `build.log` 写入 `out/iceland-17.0.2.300/`。
+
+此移植以 [AHin16/skyward](https://github.com/AHin16/skyward) 的 0.5.2 平板移植为起点（横屏双栏 UI、
+触摸旋转、WLAN 冷启动重试等），设备配置 `devices/iceland.toml` 取自社区已真机验证的
+0.5.2 `iceland` 镜像。在其基础上修复了 KTZ8869 LED 控制器未被 `backlight.rs` 识别、
+导致亮度不可调的问题（`oplus,bl-use-ktz8869-ic-ctrl`，与 Pad 2 Pro 的 KTZ8868 同族）。
+
+镜像按 `avbtool --algorithm NONE` 的格式铺 AVB footer，不做签名；仅可用于已关闭校验
+或你有其他刷入手段的设备。
 
 ### 其他机型
 

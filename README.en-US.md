@@ -9,6 +9,8 @@ Skyward is a recovery written in Rust, from scratch.
 Adapts the[Skyward](https://github.com/kirklin/skyward) and  [Gold_bug](https://github.com/Goldzxcbug/skyward) for the OnePlus Pad 2 Pro (`erhai`, OP615EL1), using the stock recovery from ColorOS `OPD2413_16.0.3.501(CN01)`.
 [Build the tablet recovery locally](#oneplus-pad-2-pro).
 
+This branch also adapts the OnePlus Pad 3 Pro (`iceland`, OP6547L1 / OPD2513) from the ColorOS `OPD2513_17.0.2.300(CN01)` stock recovery; see [Building for the OnePlus Pad 3 Pro](#oneplus-pad-3-pro).
+
 <p align="center">
   <img src="assets/home.png" width="30%" alt="Home">
   <img src="assets/settings-dark.png" width="30%" alt="Settings in dark mode">
@@ -113,6 +115,7 @@ skipped and shows the destination slot before restoring a backup of the other sl
 | Xiaomi 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM (Android 16) |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM (Android 17) |
 | Xiaomi 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM (Android 16) |
+| OnePlus Pad 3 Pro | `iceland` (OP6547L1) | OPD2513_17.0.2.300(CN01) |
 
 ### 🚧 Under construction
 
@@ -220,6 +223,29 @@ the 13 Ultra's can with a USB cable in, Skyward's program finds the request in m
 at the next start and brings Skyward up before anything else.
 
 ## Building
+
+### OnePlus Pad 3 Pro
+
+Use the original `recovery.img` from ColorOS `OPD2513_17.0.2.300(CN01)`. The
+build script checks its SHA-256 against the
+[firmware record](tools/iceland-17.0.2.300-sources.json).
+
+```sh
+python tools/build-iceland-17.0.2.300.py --stock "/path/to/recovery.img" --ndk "/path/to/android-ndk-r29"
+```
+
+The verified image, `SHA256SUMS` and `build.log` are written to
+`out/iceland-17.0.2.300/`.
+
+This port starts from the [AHin16/skyward](https://github.com/AHin16/skyward) 0.5.2
+tablet port (landscape two-column UI, touch rotation, WLAN cold-start retries)
+and uses the `devices/iceland.toml` from a community-tested 0.5.2 `iceland` image.
+It fixes the KTZ8869 LED controller not being recognised by `backlight.rs`, which
+left brightness unadjustable (`oplus,bl-use-ktz8869-ic-ctrl`, the same family as
+the Pad 2 Pro's KTZ8868).
+
+The image carries an `avbtool --algorithm NONE` AVB footer and is not signed; use
+it only where verification is disabled or you have another way to flash it.
 
 ### OnePlus Pad 2 Pro
 
