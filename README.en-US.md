@@ -6,10 +6,8 @@
 
 Skyward is a recovery written in Rust, from scratch.
 
-Adapts the[Skyward](https://github.com/kirklin/skyward) and  [Gold_bug](https://github.com/Goldzxcbug/skyward) for the OnePlus Pad 2 Pro (`erhai`, OP615EL1), using the stock recovery from ColorOS `OPD2413_16.0.3.501(CN01)`.
-[Build the tablet recovery locally](#oneplus-pad-2-pro).
-
-This branch also adapts the OnePlus Pad 3 Pro (`iceland`, OP6547L1 / OPD2513) from the ColorOS `OPD2513_17.0.2.300(CN01)` stock recovery; see [Building for the OnePlus Pad 3 Pro](#oneplus-pad-3-pro).
+Based on the tablet port [AHin16/skyward](https://github.com/AHin16/skyward) (OnePlus Pad 2 Pro / `erhai` on 0.6.1, itself built on [Gold_bug](https://github.com/Goldzxcbug/skyward)'s port and [Skyward](https://github.com/kirklin/skyward)), adapted for the OnePlus Pad 3 Pro (`iceland`, OP6547L1 / OPD2513) with the ColorOS `OPD2513_17.0.2.300(CN01)` stock recovery.
+[Build the OnePlus Pad 3 Pro recovery locally](#oneplus-pad-3-pro).
 
 <p align="center">
   <img src="assets/home.png" width="30%" alt="Home">
@@ -111,53 +109,24 @@ skipped and shows the destination slot before restoring a backup of the other sl
 
 | Device | Codename | Tested system version |
 | --- | --- | --- |
-| Xiaomi 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM (Android 17) |
-| Xiaomi 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM (Android 16) |
-| REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM (Android 17) |
-| Xiaomi 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM (Android 16) |
-| OnePlus Pad 3 Pro | `iceland` (OP6547L1) | OPD2513_17.0.2.300(CN01) |
+| OnePlus Pad 3 Pro | `iceland` (OP6547L1 / OPD2513) | OPD2513_17.0.2.300(CN01) |
 
-### 🚧 Under construction
-
-These images are built from each phone's stock firmware and have not been tried
-on the phone. They set up the screen, touch, Wi-Fi and vibration. The programs that
-decrypting the data partition takes are read on the phone from the installed
-system's own init scripts and service descriptions; what is read has been checked
-against each model's stock firmware, and how those programs run on these models has
-not been verified.
-
-| Device | Codename | Built on |
-| --- | --- | --- |
-| 🚧 Xiaomi 13 | `fuxi` | OS3.0.309.0.WMCCNXM (Android 16) |
-| 🚧 Xiaomi 13 Pro | `nuwa` | OS3.0.312.0.WMBCNXM (Android 16) |
-| 🚧 Xiaomi 14 | `houji` | OS4.0.2.0.XNCCNXM (Android 17) |
-| 🚧 Xiaomi 14 Pro | `shennong` | OS3.0.309.0.WNBCNXM (Android 16) |
-| 🚧 Xiaomi 14 Ultra | `aurora` | OS3.0.308.0.WNACNXM (Android 16) |
-| 🚧 Xiaomi 15 | `dada` | OS4.0.4.0.XOCCNXM (Android 17) |
-| 🚧 Xiaomi 15 Ultra | `xuanyuan` | OS3.0.314.0.WOACNXM (Android 16) |
-| 🚧 Xiaomi 17 | `pudding` | OS4.0.4.0.XPCCNXM (Android 17) |
-| 🚧 Xiaomi 17 Pro | `pandora` | OS4.0.4.0.XBLCNXM (Android 17) |
-| 🚧 Xiaomi 17 Pro Max | `popsicle` | OS4.0.4.0.XPBCNXM (Android 17) |
-| 🚧 Xiaomi 17 Max | `byron` | OS3.0.310.0.WAFCNXM (Android 16) |
-| 🚧 REDMI K80 | `zorn` | OS3.0.309.0.WOKCNXM (Android 16) |
-| 🚧 REDMI K80 Pro | `miro` | OS3.0.305.0.WOMCNXM (Android 16) |
-| 🚧 REDMI K90 | `annibale` | OS3.0.307.0.WPKCNXM (Android 16) |
-| 🚧 REDMI K90 Pro Max | `myron` | OS4.0.4.0.XPMCNXM (Android 17) |
-| 🚧 REDMI K90 Ultra | `warsaw` | OS3.0.309.0.WHPCNXM (Android 16) |
-| 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM (Android 17) |
-| 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM (Android 17) |
+The landscape two-column UI, touch rotation and WLAN cold-start retries come from
+[AHin16/skyward](https://github.com/AHin16/skyward)'s OnePlus Pad 2 Pro (`erhai`) port,
+which in turn is based on [Gold_bug](https://github.com/Goldzxcbug/skyward)'s port and
+upstream [Skyward](https://github.com/kirklin/skyward). Other devices are supported by
+the upstream repository.
 
 ## Installing Skyward
 
-Skyward needs an unlocked bootloader. Download the zip for your phone from
-[Releases](https://github.com/kirklin/skyward/releases), where each shows as the
-phone's model and codename, such as Xiaomi 17 Ultra (nezha). Check it against
-`SHA256SUMS`, unzip it, and flash the image inside to the recovery partition of
-the slot the phone runs from, with the phone in fastboot mode:
+This repository carries source only and publishes no prebuilt images; build one
+first as described under [Building for the OnePlus Pad 3 Pro](#oneplus-pad-3-pro).
+Skyward needs an unlocked bootloader (or another way to flash). Put the phone in
+fastboot mode and flash the image to the recovery partition of the slot it runs
+from:
 
 ```sh
-unzip skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.zip
-fastboot flash recovery skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.img
+fastboot flash recovery out/iceland-17.0.2.300/skyward-v0.6.1_iceland-OP6547L1-OPD2513_17.0.2.300-CN01.img
 fastboot reboot recovery
 ```
 
@@ -173,7 +142,7 @@ transfer, ADB sideload and fastbootd remain available with debugging off.
 ## How dual boot works
 
 Skyward installs a second system beside the one in the phone's own partitions,
-whether that is HyperOS or a custom ROM, and switches between them from **Dual boot**
+whether that is ColorOS or a custom ROM, and switches between them from **Dual boot**
 on its home page. The second system's root is a file in the data partition that the
 filesystem may neither move nor delete, read and written through the partition
 itself; the boot images of both systems are kept in another such file. A switch
@@ -247,74 +216,30 @@ the Pad 2 Pro's KTZ8868).
 The image carries an `avbtool --algorithm NONE` AVB footer and is not signed; use
 it only where verification is disabled or you have another way to flash it.
 
-### OnePlus Pad 2 Pro
+### Manual builds and debugging
 
-Use the original `recovery.img` from ColorOS `OPD2413_16.0.3.501(CN01)`.
-The build script checks its SHA-256 against the
-[firmware record](tools/erhai-16.0.3.501-sources.json).
-The script builds, packages, and verifies the tablet image locally using the
-stock recovery on your computer.
-
-Use Python 3.11 or later, Git, the Rust toolchain and Android target specified
-in `rust-toolchain.toml`, Android NDK r29, and the `lz4` command. On Windows,
-run the command from an x64 MSVC developer terminal with the Windows SDK.
+Without the script, build the packer, the recovery and the static system-init
+separately (shown with `devices/iceland.toml`):
 
 ```sh
-python tools/build-erhai-16.0.3.501.py --stock "/path/to/recovery.img" --ndk "/path/to/android-ndk-r29"
-```
-
-The script writes the verified image
-`skyward-v0.6.1_Hinser-OP615EL1-OPD2413_16.0.3.501-CN01.img`,
-`SHA256SUMS`, and `build.log` to `out/erhai-16.0.3.501/`.
-
-Booting Skyward and decrypting `/data` were verified with `0.5.2_Hinser`
-on a OnePlus Pad 2 Pro with the ColorOS `16.0.3.501` firmware base and
-HyperOS 4 (Android 17). Skyward takes the OS version and security patch level
-for KeyMint from the installed `system` partition, so an older patch level in
-`my_manifest` cannot override it.
-
-`0.6.1_Hinser` incorporates selected Skyward `v0.6.1` features and uses the
-drivers and HALs from the Erhai stock firmware.
-
-### Other devices
-
-Skyward builds with the version of Rust that `rust-toolchain.toml` names, with its
-`aarch64-linux-android` target, the Android NDK r29 and
-[cargo-ndk](https://github.com/bbqsrc/cargo-ndk). The recovery service is built for
-the phone, and the packer for the computer:
-
-```sh
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
 cargo build --release -p skyward-pack
-```
-
-The second system's first program runs before any library is there to load, so it
-is built as a static program:
-
-```sh
+cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
 RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 
-The packer takes the stock recovery partition out of the build's full update
-package on Xiaomi's server, reading only the part of the package the partition is
-in, and checks its SHA-256 against the device file:
-
-```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
-```
-
-Then it builds the image on top of it:
+Then pack on top of the stock recovery:
 
 ```sh
 target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
+  --stock /path/to/recovery.img \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
+  --config devices/iceland.toml \
   --font resources/fonts/MiSansVF.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
+  --omit-oplus-ui \
+  --out target/skyward-iceland.img
 ```
 
 Tests and lints run on the computer; what runs only on the phone is linted for it:
@@ -337,10 +262,10 @@ cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward
 `skyward-preview` draws the pages on the computer, as PNG files, without a phone:
 each page whole, as a long screenshot shows it, in the states it can be in, and the
 screen at moments of touches and motion. `--lang` picks the language by a locale
-such as `en` or `zh-TW`:
+such as `en` or `zh-Hans`:
 
 ```sh
-cargo run --release -p skyward-preview -- target/preview --lang en
+cargo run --release -p skyward-preview -- target/preview --lang zh-Hans
 ```
 
 ### Translations

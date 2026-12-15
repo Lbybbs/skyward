@@ -6,10 +6,8 @@
 
 Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
-基于 [Skyward](https://github.com/kirklin/skyward) 与 [Gold_bug](https://github.com/Goldzxcbug/skyward) 修改适配，适配一加平板 2 Pro（`erhai`，OP615EL1），以 ColorOS `OPD2413_16.0.3.501(CN01)` 原厂 Recovery 为底图。
-[在本地构建一加平板镜像](#一加平板-2-pro)。
-
-本分支另适配一加平板 3 Pro（`iceland`，OP6547L1 / OPD2513），以 ColorOS `OPD2513_17.0.2.300(CN01)` 原厂 Recovery 为底图，见[在本地构建一加平板 3 Pro](#一加平板-3-pro)。
+基于 [Skyward](https://github.com/kirklin/skyward) 的平板移植 [AHin16/skyward](https://github.com/AHin16/skyward)（一加平板 2 Pro / `erhai` 的 0.6.1 适配，其前身为 [Gold_bug](https://github.com/Goldzxcbug/skyward) 的适配）修改，适配一加平板 3 Pro（`iceland`，OP6547L1 / OPD2513），以 ColorOS `OPD2513_17.0.2.300(CN01)` 原厂 Recovery 为底图。
+[在本地构建一加平板 3 Pro 镜像](#一加平板-3-pro)。
 
 <p align="center">
   <img src="assets/home.png" width="30%" alt="首页">
@@ -95,54 +93,30 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 | 机型 | 代号 | 测试的系统版本 |
 | --- | --- | --- |
-| 小米 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM（Android 17） |
-| 小米 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM（Android 16） |
-| REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM（Android 17） |
-| 小米 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM（Android 16） |
-| 一加平板 3 Pro | `iceland`（OP6547L1） | OPD2513_17.0.2.300(CN01) |
+| 一加平板 3 Pro | `iceland`（OP6547L1 / OPD2513） | OPD2513_17.0.2.300(CN01) |
 
-### 🚧 施工中
-
-这些机型的镜像按照各自的原厂固件构建，还没有在真机上试过。屏幕、触摸、WLAN 和振动已经配置好。解密 data 分区所需的程序由 Skyward 在手机上从已安装系统的 init 脚本和服务描述中读出，每个机型的读取结果都用原厂固件核对过，这些程序在这些机型上的运行情况还没有验证。
-
-| 机型 | 代号 | 构建所用的系统版本 |
-| --- | --- | --- |
-| 🚧 小米 13 | `fuxi` | OS3.0.309.0.WMCCNXM（Android 16） |
-| 🚧 小米 13 Pro | `nuwa` | OS3.0.312.0.WMBCNXM（Android 16） |
-| 🚧 小米 14 | `houji` | OS4.0.2.0.XNCCNXM（Android 17） |
-| 🚧 小米 14 Pro | `shennong` | OS3.0.309.0.WNBCNXM（Android 16） |
-| 🚧 小米 14 Ultra | `aurora` | OS3.0.308.0.WNACNXM（Android 16） |
-| 🚧 小米 15 | `dada` | OS4.0.4.0.XOCCNXM（Android 17） |
-| 🚧 小米 15 Ultra | `xuanyuan` | OS3.0.314.0.WOACNXM（Android 16） |
-| 🚧 小米 17 | `pudding` | OS4.0.4.0.XPCCNXM（Android 17） |
-| 🚧 小米 17 Pro | `pandora` | OS4.0.4.0.XBLCNXM（Android 17） |
-| 🚧 小米 17 Pro Max | `popsicle` | OS4.0.4.0.XPBCNXM（Android 17） |
-| 🚧 小米 17 Max | `byron` | OS3.0.310.0.WAFCNXM（Android 16） |
-| 🚧 REDMI K80 | `zorn` | OS3.0.309.0.WOKCNXM（Android 16） |
-| 🚧 REDMI K80 Pro | `miro` | OS3.0.305.0.WOMCNXM（Android 16） |
-| 🚧 REDMI K90 | `annibale` | OS3.0.307.0.WPKCNXM（Android 16） |
-| 🚧 REDMI K90 Pro Max | `myron` | OS4.0.4.0.XPMCNXM（Android 17） |
-| 🚧 REDMI K90 Ultra | `warsaw` | OS3.0.309.0.WHPCNXM（Android 16） |
-| 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM（Android 17） |
-| 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM（Android 17） |
+横屏双栏界面、触摸旋转和 WLAN 冷启动重试等平板移植来自
+[AHin16/skyward](https://github.com/AHin16/skyward) 的一加平板 2 Pro（`erhai`）移植；
+该移植同时基于 [Gold_bug](https://github.com/Goldzxcbug/skyward) 的适配与上游
+[Skyward](https://github.com/kirklin/skyward)。其他机型的支持见上游仓库。
 
 ## 安装 Skyward
 
-Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/kirklin/skyward/releases) 下载对应机型的 zip，每个文件都标有机型和代号，例如 Xiaomi 17 Ultra (nezha)。使用 `SHA256SUMS` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入当前运行槽位的 recovery 分区：
+本仓库只提供源码，不发布预编译镜像；请先按[在本地构建一加平板 3 Pro 镜像](#一加平板-3-pro)自行构建。
+Skyward 需要已解锁的 bootloader（或你有其他刷入手段）。在设备处于 fastboot 模式时，把镜像刷入当前运行槽位的 recovery 分区：
 
 ```sh
-unzip skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.zip
-fastboot flash recovery skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.img
+fastboot flash recovery out/iceland-17.0.2.300/skyward-v0.6.1_iceland-OP6547L1-OPD2513_17.0.2.300-CN01.img
 fastboot reboot recovery
 ```
 
-之后连接 WLAN，就可以在“设置”的“Skyward 更新”页面更新到最新版本，也可以在 Skyward 自己的“安装”页面安装解压出来的新版镜像。打开 **自动重新刷入 Skyward** 之后，系统更新或者刷机包覆盖 recovery 分区的时候，Skyward 会重新刷回这些分区。
+之后连接 WLAN，就可以在“设置”的“Skyward 更新”页面更新到最新版本，也可以在 Skyward 自己的“安装”页面安装新版镜像。打开 **自动重新刷入 Skyward** 之后，系统更新或者刷机包覆盖 recovery 分区的时候，Skyward 会重新刷回这些分区。
 
 Recovery 的「ADB 调试」默认开启，电脑可通过 USB 使用无需设备端授权的 root shell。可在设置里关闭，重启后沿用该设置。文件传输、ADB sideload 和 fastbootd 仍可使用。
 
 ## 双系统的工作方式
 
-Skyward 可以在手机自身分区中的系统旁边安装第二系统，主系统是 HyperOS 或者第三方 ROM 都可以，并在首页的“双系统”中切换。第二系统的根文件系统是 data 分区中的一个文件，文件系统不能移动或删除它，Skyward 直接通过分区读写其中的内容；两个系统的启动镜像保存在另一个这样的文件中。切换系统只改写下次启动槽位的 boot 和 init_boot 分区，每一步都先记录在 /metadata 中，切换过程中断电的话，Skyward 下次启动时会完成这次切换。vendor_boot、dtbo、recovery、vbmeta、固件和 super 都保持不变，第二系统使用主系统的 vendor_boot 和 dtbo 启动。
+Skyward 可以在手机自身分区中的系统旁边安装第二系统，主系统是 ColorOS 或者第三方 ROM 都可以，并在首页的“双系统”中切换。第二系统的根文件系统是 data 分区中的一个文件，文件系统不能移动或删除它，Skyward 直接通过分区读写其中的内容；两个系统的启动镜像保存在另一个这样的文件中。切换系统只改写下次启动槽位的 boot 和 init_boot 分区，每一步都先记录在 /metadata 中，切换过程中断电的话，Skyward 下次启动时会完成这次切换。vendor_boot、dtbo、recovery、vbmeta、固件和 super 都保持不变，第二系统使用主系统的 vendor_boot 和 dtbo 启动。
 
 其他操作写入启动分区之前，Skyward 会先把主系统的启动镜像写回：安装、切换启动槽位、fastboot、恢复出厂设置，以及备份或恢复启动分区。系统更新尚未合并的时候，暂不切换到第二系统；备份 data 分区的时候不包含第二系统。
 
@@ -157,89 +131,58 @@ Skyward 可以在手机自身分区中的系统旁边安装第二系统，主系
 
 没有自带 init_boot 镜像的系统，从 Skyward 生成的 init_boot 镜像启动。其中的程序按照主系统第一阶段的方式加载第一阶段的内核模块，包括模块之间的软依赖和内核命令行中给模块的参数，然后在 data 分区中找到根文件系统，挂载之后运行其中的 `init`。启动过程中出现任何错误，这个程序都会进入 Skyward，和主系统启动失败时进入 recovery 一样：它在 misc 中留下原因，把当前槽位 recovery 分区中的 ramdisk 按照 bootloader 启动 recovery 时内核解包的方式解包到自己的 ramdisk 上，然后交给 Skyward 的第一个程序运行，所以无论 bootloader 怎样处理重启，都能进入 Skyward。Skyward 显示原因；用户在“双系统”中切换之前，下次启动的仍是第二系统。启动长时间没有进展时，这个程序改为重启到 recovery；交给第二系统之前手机重启的话，下次启动时它会在 misc 中看到同样的请求，先进入 Skyward。两种方式都无法进入 Skyward 时，手机停留在出错的地方，不会反复启动同一个系统。自带第一阶段 ramdisk 的系统可以运行 Skyward 放在 `/skyward/map` 的程序，它把根文件系统映射为块设备，并输出设备节点的路径。每次切换到第二系统，Skyward 都用自己带的程序写入第二系统的 init_boot 镜像，所以更新 Skyward 以后，第二系统也用新的程序启动。
 
-正在运行的系统也可以请求切换：在 misc 中写入 `boot-recovery` 和 `--switch_system=installed`，或者 `--switch_system=` 加上第二系统的 `id`，然后重启到 recovery。bootloader 仍然启动这个槽位的话（小米 13 Ultra 连着 USB 线时可能这样），Skyward 的程序会在下次启动时在 misc 中看到这个请求，先进入 Skyward。
+正在运行的系统也可以请求切换：在 misc 中写入 `boot-recovery` 和 `--switch_system=installed`，或者 `--switch_system=` 加上第二系统的 `id`，然后重启到 recovery。bootloader 仍然启动这个槽位的话，Skyward 的程序会在下次启动时在 misc 中看到这个请求，先进入 Skyward。
 
 ## 构建
-
-### 一加平板 2 Pro
-
-使用 ColorOS `OPD2413_16.0.3.501(CN01)` 的原厂 `recovery.img`。构建脚本按
-[固件来源记录](tools/erhai-16.0.3.501-sources.json)中的 SHA256 校验输入。
-脚本使用电脑上的原厂 Recovery，在本地完成编译、打包和镜像校验。
-
-构建需要 Python 3.11 或以上、Git、`rust-toolchain.toml` 指定的 Rust 工具链
-及 Android 编译目标、Android NDK r29 和 `lz4` 命令。Windows 用户请在已配置
-Windows SDK 的 x64 MSVC 开发者终端中运行。
-
-```sh
-python tools/build-erhai-16.0.3.501.py --stock "/path/to/recovery.img" --ndk "/path/to/android-ndk-r29"
-```
-
-脚本将通过静态校验的镜像
-`skyward-v0.6.1_Hinser-OP615EL1-OPD2413_16.0.3.501-CN01.img`、
-`SHA256SUMS` 和 `build.log` 写入 `out/erhai-16.0.3.501/`。
-
-此前的 `0.5.2_Hinser` 镜像已在一加平板 2 Pro 上验证可进入 Recovery、解密 `/data`，
-验证使用 ColorOS `16.0.3.501` 底包和 HyperOS 4（Android 17）系统。Skyward 从已安装的
-`system` 分区读取供 KeyMint 使用的系统版本和安全补丁级别，避免被 `my_manifest` 的旧补丁值覆盖。
-双系统切换仍待真机验证。
-
-`0.6.1_Hinser` 选择合入 Skyward `v0.6.1` 的功能，使用洱海底包内的原厂驱动和 HAL。
 
 ### 一加平板 3 Pro
 
 使用 ColorOS `OPD2513_17.0.2.300(CN01)` 的原厂 `recovery.img`。构建脚本按
 [固件来源记录](tools/iceland-17.0.2.300-sources.json)中的 SHA256 校验输入。
 
+构建需要 Python 3.11 或以上、Git、`rust-toolchain.toml` 指定的 Rust 工具链
+及 Android 编译目标、Android NDK r29 和 `lz4` 命令。
+
 ```sh
 python tools/build-iceland-17.0.2.300.py --stock "/path/to/recovery.img" --ndk "/path/to/android-ndk-r29"
 ```
 
-脚本将通过静态校验的镜像
-`skyward-v0.6.1_iceland-OP6547L1-OPD2513_17.0.2.300-CN01.img`、
-`SHA256SUMS` 和 `build.log` 写入 `out/iceland-17.0.2.300/`。
+脚本将编译 `skyward`、`skyward-system-init`、`skyward-pack`，完成打包和静态校验后，把
+`skyward-v0.6.1_iceland-OP6547L1-OPD2513_17.0.2.300-CN01.img`、`SHA256SUMS` 和
+`build.log` 写入 `out/iceland-17.0.2.300/`。
 
-此移植以 [AHin16/skyward](https://github.com/AHin16/skyward) 的 0.5.2 平板移植为起点（横屏双栏 UI、
-触摸旋转、WLAN 冷启动重试等），设备配置 `devices/iceland.toml` 取自社区已真机验证的
-0.5.2 `iceland` 镜像。在其基础上修复了 KTZ8869 LED 控制器未被 `backlight.rs` 识别、
-导致亮度不可调的问题（`oplus,bl-use-ktz8869-ic-ctrl`，与 Pad 2 Pro 的 KTZ8868 同族）。
+设备配置在 `devices/iceland.toml`。移植以 [AHin16/skyward](https://github.com/AHin16/skyward)
+的 0.5.2 平板移植为起点（横屏双栏 UI、触摸旋转、WLAN 冷启动重试等），并针对本机修复了
+KTZ8869 LED 控制器未被 `backlight.rs` 识别导致亮度不可调的问题
+（`oplus,bl-use-ktz8869-ic-ctrl`，与 Pad 2 Pro 的 KTZ8868 同族），详见
+[`crates/skyward/src/backlight.rs`](crates/skyward/src/backlight.rs)。
 
 镜像按 `avbtool --algorithm NONE` 的格式铺 AVB footer，不做签名；仅可用于已关闭校验
 或你有其他刷入手段的设备。
 
-### 其他机型
+### 手动打包与调试
 
-Skyward 使用 `rust-toolchain.toml` 指定版本的 Rust 和它的 `aarch64-linux-android` 目标、Android NDK r29 和 [cargo-ndk](https://github.com/bbqsrc/cargo-ndk) 构建。recovery 服务针对手机构建，打包工具针对电脑构建：
+不通过脚本时，按下面的命令分别构建打包工具、recovery 与静态的 system-init（以 `devices/iceland.toml` 为例）：
 
 ```sh
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
 cargo build --release -p skyward-pack
-```
-
-第二系统启动时运行的第一个程序在任何动态库可用之前运行，因此构建为静态程序：
-
-```sh
+cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
 RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 
-打包工具从小米服务器上这个版本的完整更新包中取出原厂 recovery 分区，只读取这个分区所在的部分，并且按照设备配置文件核对 SHA-256：
-
-```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
-```
-
-然后在它的基础上构建镜像：
+再基于原厂 recovery 打包：
 
 ```sh
 target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
+  --stock /path/to/recovery.img \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
+  --config devices/iceland.toml \
   --font resources/fonts/MiSansVF.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
+  --omit-oplus-ui \
+  --out target/skyward-iceland.img
 ```
 
 测试和代码检查在电脑上运行；只在手机上运行的代码按照手机目标检查：
@@ -256,10 +199,10 @@ cargo ndk -t arm64-v8a --platform 30 clippy --workspace --all-targets -- -D warn
 cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward-files -p skyward-install -p skyward-mtp -p skyward-vab on_the_phone -- --test-threads=1
 ```
 
-`skyward-preview` 无需手机，在电脑上把页面绘制成 PNG 文件：每个页面完整绘制成长截图的样子，覆盖它可能处于的各种状态，另外还有触摸和动画过程中某些时刻的屏幕。`--lang` 按照地区代码选择语言，例如 `en` 或者 `zh-TW`：
+`skyward-preview` 无需手机，在电脑上把页面绘制成 PNG 文件：每个页面完整绘制成长截图的样子，覆盖它可能处于的各种状态，另外还有触摸和动画过程中某些时刻的屏幕。`--lang` 按照地区代码选择语言，例如 `en` 或者 `zh-Hans`：
 
 ```sh
-cargo run --release -p skyward-preview -- target/preview --lang en
+cargo run --release -p skyward-preview -- target/preview --lang zh-Hans
 ```
 
 ### 翻译
