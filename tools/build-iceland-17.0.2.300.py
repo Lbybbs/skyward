@@ -54,7 +54,8 @@ def build(stock, ndk, output, log):
         raise ValueError("Stock Recovery does not match the reviewed 17.0.2.300 input")
 
     windows = os.name == "nt"
-    prebuilt = "windows-x86_64" if windows else "linux-x86_64"
+    mac = sys.platform == "darwin"
+    prebuilt = "windows-x86_64" if windows else ("darwin-x86_64" if mac else "linux-x86_64")
     suffix = ".exe" if windows else ""
     ndk_bin = ndk / "toolchains/llvm/prebuilt" / prebuilt / "bin"
     clang = ndk_bin / ("clang" + suffix)
