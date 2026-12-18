@@ -233,6 +233,27 @@ The device configuration is [`devices/iceland.toml`](devices/iceland.toml).
 
 > **On signing:** the image carries an `avbtool --algorithm NONE` AVB footer and is **not signed**. Use it only where verification is disabled, or where you have another way to flash it.
 
+### Automatic builds and releases
+
+Every push to `port` runs [`build-iceland.yml`](.github/workflows/build-iceland.yml), which compiles,
+packs and verifies the image and keeps it as an artifact of that run for 7 days. It publishes nothing.
+
+Publishing is manual: run [`release-iceland.yml`](.github/workflows/release-iceland.yml) from the
+Actions page. It takes the next patch number `R<N>`, builds the image named with it through
+[`tools/release-iceland.py`](tools/release-iceland.py), and creates the release carrying the image
+and its `SHA256SUMS`.
+
+The version has two parts:
+
+| Part | When it moves | Example |
+| --- | --- | --- |
+| Base version | Only when the branch takes in a new upstream release, read from `upstream.version` in [`tools/iceland-17.0.2.300-sources.json`](tools/iceland-17.0.2.300-sources.json) | `0.6.1` |
+| Patch suffix | One up with every published build, starting at `R2` (`R1` was the hand-made image) | `R2`, `R3`, `R4` |
+
+A release image is named like `skyward-v0.6.1_iceland-R2-OP6547L1-OPD2513_17.0.2.300-CN01.img`
+and the About page shows the same name; the build version is a pre-release such as `0.6.1-iceland.2`,
+which is what the update check compares releases by.
+
 ### Manual builds and debugging
 
 Without the script, build the packer, the recovery and the static system-init separately (shown with `devices/iceland.toml`):

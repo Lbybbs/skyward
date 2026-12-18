@@ -233,6 +233,25 @@ python tools/build-iceland-17.0.2.300.py \
 
 > **签名说明**：镜像按 `avbtool --algorithm NONE` 的格式铺 AVB footer，**不做签名**。仅可用于已关闭校验、或你有其他刷入手段的设备。
 
+### 自动构建与发行
+
+推送 `port` 时，[`build-iceland.yml`](.github/workflows/build-iceland.yml) 会自动编译、打包并校验镜像，
+产物作为 artifact 挂在这次运行下（保留 7 天），只做验证，不发布。
+
+发布由 [`release-iceland.yml`](.github/workflows/release-iceland.yml) 手动触发（Actions → Run workflow）：
+它取下一个补丁号 `R<N>`，用 [`tools/release-iceland.py`](tools/release-iceland.py) 构建同名镜像，
+然后创建 Release，附上镜像和 `SHA256SUMS`。
+
+版本号分两段：
+
+| 段 | 何时变 | 例 |
+| --- | --- | --- |
+| 基础版本 | 只在同步上游时改，取自 [`tools/iceland-17.0.2.300-sources.json`](tools/iceland-17.0.2.300-sources.json) 的 `upstream.version` | `0.6.1` |
+| 补丁后缀 | 每次发行加一，从 `R2` 起（`R1` 是手工构建的那张） | `R2`、`R3`、`R4` |
+
+发行的镜像名带补丁号，例如 `skyward-v0.6.1_iceland-R2-OP6547L1-OPD2513_17.0.2.300-CN01.img`，
+界面「关于」显示同一个名字；构建版本写成 `0.6.1-iceland.2` 这样的预发行号，更新检查据此判断新旧。
+
 ### 手动打包与调试
 
 不通过脚本时，分别构建打包工具、recovery 与静态的 system-init（以 `devices/iceland.toml` 为例）：
