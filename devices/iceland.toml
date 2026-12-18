@@ -90,10 +90,11 @@ service = "android.hardware.wifi.supplicant.ISupplicant/default"
 # 一加/OPPO 的探测域名（erhai 实测可用）
 probe = "http://conn1.oppomobile.com/generate_204"
 
-# 平板无蜂窝、无 IMEI：不备份 modemst1/modemst2，只留校准分区。
-# 注意 erhai 原配置未改此项；iceland 为 Wi-Fi only，按此前调研调整。
+# 平板无蜂窝、无 IMEI：不备份 modemst1/modemst2，只留 persist（校准数据）。
+# 这台机器没有 fsg / fsc 分区（原厂 recovery.fstab 和 by-name 里都只有 persist），
+# 列出不存在的分区会让备份在计划阶段整单失败：backup failed: the phone has no partition fsg。
 [backup]
-efs = ["persist", "fsg", "fsc"]
+efs = ["persist"]
 data_skipped = [
     "vendor/tzstorage",
     "vendor/qtee",
@@ -108,7 +109,7 @@ data_skipped = [
 logs = [
     "/data/vendor/tombstones",
     "/data/vendor/ramdump",
-    "/data/vendor/ramdump_ssr",
+    "/data/vendor/rampdump_ssr",
     "/data/vendor/ssrdump",
     "/data/vendor/log",
     "/data/vendor/olog",
