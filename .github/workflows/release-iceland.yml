@@ -86,7 +86,7 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
           SUFFIX: ${{ steps.version.outputs.suffix }}
         run: |
-          python3 tools/build-iceland-17.0.2.300.py \
+          python3 tools/release-iceland.py \
             --stock stock/recovery.img \
             --ndk "$ANDROID_NDK_ROOT" \
             --out out/iceland-17.0.2.300 \
