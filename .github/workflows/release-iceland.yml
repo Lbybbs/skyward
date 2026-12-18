@@ -1,0 +1,150 @@
+name: Release Iceland recovery
+
+# Publishes an Iceland recovery image by hand: builds the recovery on the
+# recorded stock image, numbers the build with the next patch suffix R<N>
+# (R2, R3, R4, ...), and creates the release that carries the image and its
+# SHA256SUMS. The base version itself moves only when the branch takes in a
+# new upstream release, which tools/iceland-17.0.2.300-sources.json records.
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "附加发行说明（可留空）"
+        required: false
+        default: ""
+        type: string
+      prerelease:
+        description: "标记为预发行"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-iceland
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  SOURCES: tools/iceland-17.0.2.300-sources.json
+  STOCK_URL: https://github.com/Lbybbs/skyward/releases/download/stock-iceland/recovery-stock-iceland-17.0.2.300.img
+
+jobs:
+  release:
+    name: Publish the next patch build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install the toolchain rust-toolchain.toml names
+        shell: bash
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install the Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r29
+          add-to-path: false
+
+      - name: Install lz4
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lz4
+
+      - name: Take the next patch suffix and the base version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(python3 -c "import json;print(json.load(open('$SOURCES'))['upstream']['version'].lstrip('v'))")
+          # The highest R this repository has published yet; none means the
+          # first published build is R2.
+          highest=$(git tag -l 'v*_iceland-R*' | sed 's/.*_iceland-R//' | grep -E '^[0-9]+$' | sort -n | tail -1 || true)
+          next=$(( ${highest:-1} + 1 ))
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "suffix=R$next" >> "$GITHUB_OUTPUT"
+          echo "tag=v${base}_iceland-R$next" >> "$GITHUB_OUTPUT"
+          echo "发布：$base 的 R$next"
+
+      - name: Restore the stock recovery
+        shell: bash
+        run: |
+          mkdir -p stock
+          curl --fail --location --retry 3 --output stock/recovery.img "$STOCK_URL"
+
+      - name: Build, pack and verify
+        shell: bash
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          SUFFIX: ${{ steps.version.outputs.suffix }}
+        run: |
+          python3 tools/build-iceland-17.0.2.300.py \
+            --stock stock/recovery.img \
+            --ndk "$ANDROID_NDK_ROOT" \
+            --out out/iceland-17.0.2.300 \
+            --suffix "$SUFFIX"
+
+      - name: Name the image and write the notes
+        id: image
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          BASE: ${{ steps.version.outputs.base }}
+          SUFFIX: ${{ steps.version.outputs.suffix }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          image=$(ls out/iceland-17.0.2.300/*.img)
+          echo "path=$image" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$image")" >> "$GITHUB_OUTPUT"
+          {
+            echo "一加平板 3 Pro (\`iceland\` / OP6547L1 / OPD2513) 的 Skyward recovery。"
+            echo
+            echo "- 基线：Skyward \`$BASE\`（AHin16/skyward 平板移植）+ 本仓库的 iceland 适配"
+            echo "- 补丁版：\`$SUFFIX\`"
+            echo "- 底包：ColorOS \`OPD2513_17.0.2.300(CN01)\` 原厂 recovery（SHA-256 已校验）"
+            echo
+            echo '```'
+            cat out/iceland-17.0.2.300/SHA256SUMS
+            echo '```'
+            echo
+            echo "刷入（已解锁 bootloader）："
+            echo '```sh'
+            echo "fastboot flash recovery $(basename "$image")"
+            echo "fastboot reboot recovery"
+            echo '```'
+            echo
+            echo "> 镜像按 \`avbtool --algorithm NONE\` 铺 AVB footer，**未签名**；只用于已关闭校验或另有刷入手段的设备。"
+            echo
+            echo "构建日志：\`${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\`"
+            if [ -n "${NOTES:-}" ]; then
+              echo
+              echo "## 本次改动"
+              echo
+              echo "$NOTES"
+            fi
+          } > release-notes.md
+
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SUFFIX: ${{ steps.version.outputs.suffix }}
+          IMAGE: ${{ steps.image.outputs.path }}
+          NAME: ${{ steps.image.outputs.name }}
+          PRE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          args=(--title "Skyward 一加平板 3 Pro $SUFFIX" --notes-file release-notes.md --target "$GITHUB_SHA")
+          if [ "$PRE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "$TAG" "$IMAGE" out/iceland-17.0.2.300/SHA256SUMS "${args[@]}"
+          gh release view "$TAG" --json url --jq .url
