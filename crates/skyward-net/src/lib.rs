@@ -3,6 +3,7 @@ pub mod dns;
 pub mod download;
 pub mod github;
 pub mod http;
+pub mod ksu;
 #[cfg(target_os = "android")]
 pub mod iface;
 pub mod reach;

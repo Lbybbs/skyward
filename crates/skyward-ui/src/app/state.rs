@@ -211,6 +211,15 @@ pub struct State {
     /// The filesystem page's partitions, as the runtime last read them, or
     /// why it could not; none until it has.
     pub filesystems: Option<Result<Vec<FsRow>, String>>,
+    /// The modules the data partition holds, as the runtime last read them,
+    /// or why it could not; none until it has.
+    pub modules: Option<Result<Vec<ModuleRow>, String>>,
+    /// The KMI the running kernel is, such as `android16-6.12`, as the
+    /// kernel module page found it.
+    pub lkm_kmi: Option<Result<String, String>>,
+    /// Patching a module into the image the phone starts from, or how it
+    /// last ended.
+    pub lkm: Option<LkmJob>,
     /// Which of them the page for one shows, and what it is to do to it:
     /// a repair, which leaves what it holds as it is, until another is
     /// chosen.
@@ -540,4 +549,47 @@ impl State {
             _ => true,
         }
     }
+}
+
+/// One KernelSU or Magisk module, as the module page lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleRow {
+    /// The module's id, which is its folder's name.
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub description: String,
+    /// Turned off: the system starts without it.
+    pub disabled: bool,
+    /// Marked to be removed by the next start.
+    pub removing: bool,
+}
+
+/// How patching a module into the image the phone starts from has come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LkmJob {
+    /// The provider whose module is being written, as it names itself.
+    pub provider: String,
+    /// What the work is doing now.
+    pub stage: LkmStage,
+    /// How it ended, once it has: the patched image it kept, or why not.
+    pub end: Option<Result<String, String>>,
+}
+
+/// What the work is doing, in the order it does them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LkmStage {
+    /// Asking GitHub for the provider's newest release.
+    Asking,
+    /// The release, and the module in it for this kernel.
+    Found { tag: String, module: String },
+    /// The module on its way: how far, of how many bytes.
+    Downloading { done: u64, total: u64 },
+    /// Reading the image the module is patched into, and keeping it.
+    Reading,
+    /// The provider's patcher running on the image.
+    Patching,
+    /// The patched image on its way into the partition.
+    Writing { done: u64, total: u64 },
 }

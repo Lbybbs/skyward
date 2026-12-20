@@ -126,6 +126,13 @@ pub enum Screen {
     BackupJob,
     /// Tools for the experienced: files, a terminal, the logs.
     Advanced,
+    /// The KernelSU or Magisk modules the data partition holds: which ones
+    /// the system starts with, and turning those that keep it from starting
+    /// off before it does.
+    Modules,
+    /// The kernel module (LKM) a phone's root runs from: the KMI its kernel
+    /// is, and patching one fork's module into the image it starts from.
+    Lkm,
     Files,
     /// One file, and what can be done with it.
     FileInfo,
@@ -457,6 +464,18 @@ pub enum Action {
     UpdateSkyward,
     /// Stop downloading the build.
     StopSkywardUpdate,
+    /// Read the modules the data partition holds again.
+    ReadModules,
+    /// Turn the module at that place in the list off, or back on.
+    ModuleDisabled(usize),
+    /// Mark the module at that place in the list to be removed by the next
+    /// start, or take the mark back.
+    ModuleRemoving(usize),
+    /// Patch the module of the provider at that place in the list into the
+    /// image the phone starts from.
+    PatchLkm(usize),
+    /// Put back the image that was patched.
+    RollbackLkm,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -699,6 +718,21 @@ pub enum Effect {
     /// [`App::skyward_ended`].
     UpdateSkyward(Build),
     StopSkywardUpdate,
+    /// Read the modules under the data partition, telling what it found
+    /// with [`App::set_modules`].
+    ReadModules,
+    /// Read the running kernel's KMI, telling it with [`App::set_lkm_kmi`].
+    ReadKmi,
+    /// Write or take away the marker that turns the module `id` off.
+    SetModuleDisabled { id: String, disabled: bool },
+    /// Write or take away the marker that has the next start remove it.
+    SetModuleRemoving { id: String, removing: bool },
+    /// Patch `provider`'s module for `kmi` into the image under `slot`,
+    /// keeping what it patches under `into`, and telling how it goes with
+    /// [`App::lkm_event`].
+    PatchLkm { provider: &'static str, slot: String, kmi: String, into: std::path::PathBuf },
+    /// Put back the image that was patched, from under `into`.
+    RollbackLkm { into: std::path::PathBuf },
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,
