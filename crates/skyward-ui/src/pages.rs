@@ -3,7 +3,7 @@ use crate::app::{
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log,
     LkmStage, Menu, Missing, ModuleRow, Part, Pick, Place, Region, Rows,
     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LKM_PROVIDERS, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
+    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LKM_PARTITIONS, LKM_PROVIDERS, LKM_SLOTS, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -4164,6 +4164,14 @@ pub fn lkm(cx: &Ctx) -> Frame {
         None => widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::lkm::UNREADABLE)).trail(Trail::None)]).bottom,
     };
     y = widgets::paragraph(&mut c, t, f, y, l.pick(texts::lkm::NOTE));
+    let slot = LKM_SLOTS[s.lkm_slot];
+    let partition = LKM_PARTITIONS[s.lkm_partition];
+    let choices = widgets::list(&mut c, t, f, y, &[
+        Row::new(partition).trail(Trail::Choice(partition)),
+        Row::new(slot).trail(Trail::Choice(slot)),
+    ]);
+    out.extend(hits(&choices.rows, &[Action::CycleLkmPartition, Action::CycleLkmSlot]));
+    let y = choices.bottom + t.m.card_gap;
     let shown: Vec<Row> = LKM_PROVIDERS.iter().map(|name| Row::new(name).trail(Trail::Arrow)).collect();
     let list = widgets::list(&mut c, t, f, y, &shown);
     out.extend(hits(&list.rows, &(0..shown.len()).map(Action::PatchLkm).collect::<Vec<_>>()));
@@ -4183,6 +4191,12 @@ pub fn lkm(cx: &Ctx) -> Frame {
                 Err(why) => format!("{} {why}", l.pick(texts::lkm::FAILED)),
             };
             y = widgets::footnote(&mut c, t, f, y, &note);
+        }
+    }
+    if let Some(job) = &s.lkm {
+        let lines: Vec<&str> = job.log.iter().map(String::as_str).collect();
+        if !lines.is_empty() {
+            y = widgets::paragraph(&mut c, t, f, y + t.m.card_gap, &lines.join("\n"));
         }
     }
     let rollback = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::lkm::ROLLBACK)).trail(Trail::None)]);

@@ -121,6 +121,9 @@ pub enum Event {
     Writing { done: u64, total: u64 },
     /// It went in; the phone starts the patched image next time.
     Written { kept: PathBuf },
+    /// A line the work or the patcher printed, for the page to show as it
+    /// comes.
+    Log(String),
     /// It did not, and why.
     Failed(String),
 }
@@ -131,7 +134,10 @@ pub enum Event {
 pub struct Task {
     pub provider: Provider,
     pub kmi: String,
+    /// The slot whose image is patched, `_a` or `_b`.
     pub slot: String,
+    /// The partition, `init_boot` or `boot`.
+    pub partition: String,
     pub into: PathBuf,
 }
 
@@ -168,6 +174,7 @@ impl Worker {
 }
 
 fn patch(task: &Task, servers: skyward_net::http::Servers, stop: &AtomicBool, tell: &dyn Fn(Event)) -> Result<()> {
+    let log = |line: String| tell(Event::Log(line));
     tell(Event::Asking);
     let agent = skyward_net::http::agent(servers);
     let release: Release = ksu::latest(&agent, task.provider, &task.kmi, ABI)?;
@@ -202,9 +209,14 @@ fn patch(task: &Task, servers: skyward_net::http::Servers, stop: &AtomicBool, te
     })?;
 
     tell(Event::Reading);
-    let partition = partition(&task.slot);
+    let partition = Path::new(skyward_block::BY_NAME).join(format!("{}{}", task.partition, task.slot));
     let stock = read_image(&partition)?;
-    let kept = folder.join(BACKUP).join(format!("{PARTITION}{}-{}.img", task.slot, release.version()));
+    log(format!("{}({}{}) {} bytes, sha256 {}", partition.display(), task.partition, task.slot, stock.len(), sha256_hex(&stock)?));
+    // The partition ends in the AVB footer avbtool laid over the image; the
+    // image itself is what a patcher takes, and `strip_footer` gives it.
+    let bare = strip_footer(&stock)?;
+    log(format!("without the AVB footer: {} bytes", bare.len()));
+    let kept = folder.join(BACKUP).join(format!("{}{}-{}.img", task.partition, task.slot, release.version()));
     if !kept.exists() {
         fs::create_dir_all(kept.parent().expect("the backup has a folder"))
             .with_context(|| format!("make {}", kept.parent().expect("a folder").display()))?;
@@ -213,11 +225,12 @@ fn patch(task: &Task, servers: skyward_net::http::Servers, stop: &AtomicBool, te
 
     tell(Event::Patching);
     let stock_path = folder.join("stock.img");
-    fs::write(&stock_path, &stock).with_context(|| format!("write {}", stock_path.display()))?;
+    fs::write(&stock_path, &bare).with_context(|| format!("write {}", stock_path.display()))?;
     let out = folder.join("patched");
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).with_context(|| format!("make {}", out.display()))?;
-    let run = std::process::Command::new(&patcher)
+    log(format!("$ {} boot-patch -b stock.img -m {} --kmi {} -o patched", patcher.display(), release.module.name, task.kmi));
+    let mut child = std::process::Command::new(&patcher)
         .args(["boot-patch", "-b"])
         .arg(&stock_path)
         .arg("-m")
@@ -228,15 +241,34 @@ fn patch(task: &Task, servers: skyward_net::http::Servers, stop: &AtomicBool, te
         .arg(&out)
         .arg("--out-name")
         .arg("init_boot.img")
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .with_context(|| format!("run {}", patcher.display()))?;
-    ensure!(
-        run.status.success(),
-        "{} ended with {}: {}",
-        patcher.display(),
-        run.status,
-        String::from_utf8_lossy(&run.stderr).lines().last().unwrap_or("no reason given")
-    );
+    {
+        use std::io::{BufRead, BufReader};
+        let mut readers: Vec<Box<dyn BufRead + Send>> = Vec::new();
+        if let Some(stdout) = child.stdout.take() {
+            readers.push(Box::new(BufReader::new(stdout)));
+        }
+        if let Some(stderr) = child.stderr.take() {
+            readers.push(Box::new(BufReader::new(stderr)));
+        }
+        let mut lines: Vec<String> = Vec::new();
+        for mut reader in readers {
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                let text = line.trim_end().to_string();
+                line.clear();
+                if !text.is_empty() {
+                    lines.push(text.clone());
+                    log(text);
+                }
+            }
+        }
+        let status = child.wait().with_context(|| format!("wait for {}", patcher.display()))?;
+        ensure!(status.success(), "{} ended with {status}: {}", patcher.display(), lines.last().cloned().unwrap_or_else(|| "no reason given".into()));
+    }
     let patched = out.join("init_boot.img");
     let image = read_image(&patched).with_context(|| format!("read {}", patched.display()))?;
     ensure!(
@@ -246,11 +278,30 @@ fn patch(task: &Task, servers: skyward_net::http::Servers, stop: &AtomicBool, te
         stock.len()
     );
 
+    log(format!("patched image: {} bytes, sha256 {}", image.len(), sha256_hex(&image)?));
     tell(Event::Writing { done: 0, total: image.len() as u64 });
-    let mut whole = stock.clone();
+    // The rest of the partition is zeroed: the footer the stock image ended
+    // in names a size and a digest that the patched image no longer has.
+    let mut whole = vec![0u8; stock.len()];
     whole[..image.len()].copy_from_slice(&image);
     write_image(&partition, &whole)?;
+    log(format!("written into {} ({} bytes)", partition.display(), whole.len()));
     tell(Event::Writing { done: image.len() as u64, total: image.len() as u64 });
+    // The vbmeta of the slot names the digest the stock image had, and the
+    // bootloader stops at a mismatch. It is rewritten with verification
+    // disabled before the phone starts again, the stock one kept first.
+    let vbmeta = Path::new(skyward_block::BY_NAME).join(format!("vbmeta{}", task.slot));
+    let stock_vbmeta = read_image(&vbmeta)?;
+    let kept_vbmeta = folder.join(BACKUP).join(format!("vbmeta{}-{}-{}.img", task.slot, task.provider.name.replace(' ', "-"), release.version()));
+    if !kept_vbmeta.exists() {
+        fs::write(&kept_vbmeta, &stock_vbmeta).with_context(|| format!("keep the vbmeta in {}", kept_vbmeta.display()))?;
+    }
+    let disabled = vbmeta_disabled(&stock_vbmeta)?;
+    let mut whole_vbmeta = vec![0u8; stock_vbmeta.len()];
+    whole_vbmeta[..disabled.len()].copy_from_slice(&disabled);
+    write_image(&vbmeta, &whole_vbmeta)?;
+    log(format!("{}: verification disabled ({} bytes, stock kept in {})", vbmeta.display(), disabled.len(), kept_vbmeta.display()));
+
     let _ = skyward_sys::kmsg(&format!("lkm: {} {} patched into {}", task.provider.name, release.tag, partition.display()));
     tell(Event::Written { kept });
     Ok(())
@@ -305,6 +356,53 @@ pub fn rollback(into: &Path) -> Result<PathBuf> {
     Ok(newest)
 }
 
+
+
+
+/// The image a partition holds without the AVB footer avbtool laid over it:
+/// the footer is the partition's last 64 bytes, and its `original_image_size`
+/// is how much of the partition the image itself takes.
+fn strip_footer(partition: &[u8]) -> Result<Vec<u8>> {
+    if partition.len() < 64 || &partition[partition.len() - 64..partition.len() - 60] != b"AVBf" {
+        return Ok(partition.to_vec());
+    }
+    let at = partition.len() - 52;
+    let size = u64::from_be_bytes(partition[at..at + 8].try_into().expect("eight bytes"));
+    let size = usize::try_from(size).context("the footer names an image larger than memory")?;
+    anyhow::ensure!(size > 0 && size <= partition.len(), "the footer names {size} bytes of {}", partition.len());
+    Ok(partition[..size].to_vec())
+}
+
+/// A vbmeta holding no descriptors with verification disabled: the header
+/// the bootloader reads for `FLAVOR_VERIFICATION_DISABLED`, keeping the
+/// rollback index and location the stock one names, so that a patched image
+/// whose digest the stock vbmeta no longer names still starts.
+pub fn vbmeta_disabled(stock: &[u8]) -> Result<Vec<u8>> {
+    anyhow::ensure!(stock.len() >= 256 && &stock[..4] == b"AVB0", "the stock vbmeta is not one");
+    let be32 = |at: usize| u32::from_be_bytes(stock[at..at + 4].try_into().expect("four bytes"));
+    let be64 = |at: usize| u64::from_be_bytes(stock[at..at + 8].try_into().expect("eight bytes"));
+    let release = &stock[128..176];
+    let mut out = vec![0u8; 256];
+    out[..4].copy_from_slice(b"AVB0");
+    out[4..8].copy_from_slice(&be32(4).to_be_bytes()); // required major version
+    out[8..12].copy_from_slice(&be32(8).to_be_bytes()); // required minor version
+    // No authentication block: the algorithm says nothing signs this.
+    out[12..20].copy_from_slice(&0u64.to_be_bytes());
+    out[20..28].copy_from_slice(&0u64.to_be_bytes());
+    out[28..32].copy_from_slice(&0u32.to_be_bytes()); // AVB_ALGORITHM_TYPE_NONE
+    out[112..120].copy_from_slice(&be64(112).to_be_bytes()); // rollback index
+    out[120..124].copy_from_slice(&2u32.to_be_bytes()); // verification disabled
+    out[124..128].copy_from_slice(&be32(124).to_be_bytes()); // rollback index location
+    out[128..176].copy_from_slice(release);
+    Ok(out)
+}
+
+/// A file's digest in hex, for the log.
+fn sha256_hex(data: &[u8]) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    Ok(Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,6 +415,25 @@ mod tests {
             "android16-6.12"
         );
         assert_eq!(parse_kmi("Linux version 5.10.198-android12-9-00001-g1234abcd").unwrap(), "android12-5.10");
+    }
+
+    #[test]
+    fn the_disabled_vbmeta_keeps_the_rollback_the_stock_one_names() {
+        let mut stock = vec![0u8; 512];
+        stock[..4].copy_from_slice(b"AVB0");
+        stock[4..8].copy_from_slice(&1u32.to_be_bytes());
+        stock[8..12].copy_from_slice(&0u32.to_be_bytes());
+        stock[112..120].copy_from_slice(&7u64.to_be_bytes());
+        stock[124..128].copy_from_slice(&3u32.to_be_bytes());
+        stock[128..133].copy_from_slice(b"stock");
+        let out = vbmeta_disabled(&stock).unwrap();
+        assert_eq!(out.len(), 256);
+        assert_eq!(&out[..4], b"AVB0");
+        assert_eq!(u32::from_be_bytes(out[28..32].try_into().unwrap()), 0, "no algorithm signs it");
+        assert_eq!(u32::from_be_bytes(out[120..124].try_into().unwrap()), 2, "verification disabled");
+        assert_eq!(u64::from_be_bytes(out[112..120].try_into().unwrap()), 7, "the rollback index stays");
+        assert_eq!(u32::from_be_bytes(out[124..128].try_into().unwrap()), 3, "and its location");
+        assert_eq!(&out[128..133], b"stock");
     }
 
     #[test]

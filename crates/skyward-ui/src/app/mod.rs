@@ -477,6 +477,10 @@ pub enum Action {
     PatchLkm(usize),
     /// Put back the image that was patched.
     RollbackLkm,
+    /// Choose the next slot to patch.
+    CycleLkmSlot,
+    /// Choose the next partition to patch.
+    CycleLkmPartition,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -731,7 +735,7 @@ pub enum Effect {
     /// Patch the named provider's module into the image the phone starts
     /// from, telling how it goes with [`App::lkm_started`] and the events
     /// that follow.
-    PatchLkm { provider: String },
+    PatchLkm { provider: String, slot: String, partition: String },
     /// Put back the image that was patched, keeping what the work kept.
     RollbackLkm,
     /// Merge the update that waits in the slot the phone runs from,
@@ -1933,3 +1937,9 @@ impl App {
 /// The KernelSU forks the kernel module page offers, by the names their
 /// releases use; what each one publishes is `skyward_net::ksu`'s to know.
 pub const LKM_PROVIDERS: [&str; 4] = ["KernelSU", "SukiSU", "KernelSU-Next", "FinaSU"];
+
+/// The slots the kernel module page patches by name.
+pub const LKM_SLOTS: [&str; 2] = ["_a", "_b"];
+
+/// The partitions it patches by name.
+pub const LKM_PARTITIONS: [&str; 2] = ["init_boot", "boot"];

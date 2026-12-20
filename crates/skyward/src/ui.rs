@@ -2228,6 +2228,7 @@ impl Pages<'_> {
                 lkm::Event::Asking => self.app.lkm_stage(skyward_ui::app::LkmStage::Asking),
                 lkm::Event::Found { tag, module, .. } => self.app.lkm_stage(skyward_ui::app::LkmStage::Found { tag, module }),
                 lkm::Event::Downloading { done, total } => self.app.lkm_stage(skyward_ui::app::LkmStage::Downloading { done, total }),
+                lkm::Event::Log(line) => self.app.lkm_log(line),
                 lkm::Event::Reading => self.app.lkm_stage(skyward_ui::app::LkmStage::Reading),
                 lkm::Event::Patching => self.app.lkm_stage(skyward_ui::app::LkmStage::Patching),
                 lkm::Event::Writing { done, total } => self.app.lkm_stage(skyward_ui::app::LkmStage::Writing { done, total }),
@@ -2249,14 +2250,14 @@ impl Pages<'_> {
 
     /// Start patching `provider`'s module into the image the phone starts
     /// from, where nothing is being patched already.
-    fn patch_lkm(&mut self, provider: &str) -> Result<()> {
+    fn patch_lkm(&mut self, provider: &str, slot: &str, partition: &str) -> Result<()> {
         ensure!(self.lkm.is_none(), "a module is being patched already");
         let Some(provider) = skyward_net::ksu::Provider::find(provider) else {
             anyhow::bail!("{provider} is not a provider the page offers");
         };
         let kmi = lkm::kmi().map_err(|e| anyhow::anyhow!("{e:#}"))?;
-        let task = lkm::Task { provider, kmi, slot: lkm::slot(), into: PathBuf::from(LKM_INTO) };
-        self.app.lkm_started(provider.name);
+        let task = lkm::Task { provider, kmi, slot: slot.to_string(), partition: partition.to_string(), into: PathBuf::from(LKM_INTO) };
+        self.app.lkm_started(provider.name, slot, partition);
         self.lkm = Some(lkm::Worker::start(task, self.servers.clone())?);
         Ok(())
     }
@@ -2862,7 +2863,7 @@ impl Pages<'_> {
                 let done = with_module(&id, |m| ksu_modules::set_removing(Path::new(ksu_modules::MODULES), m, removing));
                 self.report_module(done, now);
             }
-            Effect::PatchLkm { provider } => self.patch_lkm(&provider)?,
+            Effect::PatchLkm { provider, slot, partition } => self.patch_lkm(&provider, &slot, &partition)?,
             Effect::RollbackLkm => {
                 let done = lkm::rollback(Path::new(LKM_INTO)).map(|kept| format!("{}", kept.display()));
                 self.app.lkm_ended(done.map_err(|e| format!("{e:#}")));

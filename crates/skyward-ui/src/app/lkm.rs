@@ -14,8 +14,23 @@ impl App {
     }
 
     /// Patching has begun with `provider`.
-    pub fn lkm_started(&mut self, provider: &str) {
-        self.state.lkm = Some(LkmJob { provider: provider.into(), stage: LkmStage::Asking, end: None });
+    pub fn lkm_started(&mut self, provider: &str, slot: &str, partition: &str) {
+        let mut log = Vec::new();
+        log.push(format!("{provider}: {partition}{slot}"));
+        self.state.lkm = Some(LkmJob { provider: provider.into(), log, stage: LkmStage::Asking, end: None });
+    }
+
+    /// A line the work or the patcher printed.
+    pub fn lkm_log(&mut self, line: String) {
+        if let Some(job) = &mut self.state.lkm {
+            job.log.push(line);
+            // The page shows the newest lines; an unbounded log would hold
+            // what nothing can show.
+            let over = job.log.len().saturating_sub(200);
+            if over > 0 {
+                job.log.drain(..over);
+            }
+        }
     }
 
     /// What the work is doing now.

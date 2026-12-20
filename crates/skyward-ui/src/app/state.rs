@@ -220,6 +220,10 @@ pub struct State {
     /// Patching a module into the image the phone starts from, or how it
     /// last ended.
     pub lkm: Option<LkmJob>,
+    /// Which slot's image is patched: 0 for `_a`, 1 for `_b`.
+    pub lkm_slot: usize,
+    /// Which partition is patched: 0 for `init_boot`, 1 for `boot`.
+    pub lkm_partition: usize,
     /// Which of them the page for one shows, and what it is to do to it:
     /// a repair, which leaves what it holds as it is, until another is
     /// chosen.
@@ -355,6 +359,8 @@ impl Default for State {
             modules: None,
             lkm_kmi: None,
             lkm: None,
+            lkm_slot: 0,
+            lkm_partition: 0,
             fs_chosen: 0,
             fs_action: FsAction::Repair,
             part_work: None,
@@ -574,6 +580,8 @@ pub struct ModuleRow {
 pub struct LkmJob {
     /// The provider whose module is being written, as it names itself.
     pub provider: String,
+    /// What the work and the patcher printed, in the order they did.
+    pub log: Vec<String>,
     /// What the work is doing now.
     pub stage: LkmStage,
     /// How it ended, once it has: the patched image it kept, or why not.
