@@ -13,6 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Where both KernelSU and Magisk keep their modules.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub const MODULES: &str = "/data/adb/modules";
 
 /// The file whose presence turns a module off.

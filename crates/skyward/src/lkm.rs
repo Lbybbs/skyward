@@ -17,7 +17,9 @@ use std::sync::atomic::AtomicBool;
 /// The CPU the modules are built for.
 pub const ABI: &str = "aarch64";
 
-/// Where the images the work keeps go, under the place the user chose.
+/// Where the images the work keeps go.
+pub const LKM_INTO: &str = "/data/media/0/skyward";
+/// Where under it the work keeps what it downloads and the image it replaced.
 pub const WORK: &str = "lkm";
 /// Where the image that was patched is kept, by release, to go back to.
 const BACKUP: &str = "backup";
@@ -134,7 +136,6 @@ pub struct Task {
 }
 
 pub struct Worker {
-    stop: Arc<AtomicBool>,
     worker: skyward_sys::worker::Worker<Event>,
 }
 
@@ -143,18 +144,17 @@ impl Worker {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let worker = skyward_sys::worker::Worker::start("lkm", move |teller| {
-            let tell = |event: Event| teller.tell(event);
+            let tell = |event: Event| {
+                teller.tell(event);
+            };
             if let Err(e) = patch(&task, servers, &stopping, &tell) {
                 let why = format!("{e:#}");
                 let _ = skyward_sys::kmsg(&format!("lkm: {why}"));
                 tell(Event::Failed(why));
             }
         })?;
-        Ok(Worker { stop, worker })
-    }
-
-    pub fn fd(&self) -> std::os::fd::RawFd {
-        self.worker.fd()
+        let _ = &stop;
+        Ok(Worker { worker })
     }
 
     pub fn events(&self) -> Vec<Event> {
@@ -165,9 +165,6 @@ impl Worker {
         self.worker.ended()
     }
 
-    pub fn stop(&self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
 }
 
 fn patch(task: &Task, servers: skyward_net::http::Servers, stop: &AtomicBool, tell: &dyn Fn(Event)) -> Result<()> {

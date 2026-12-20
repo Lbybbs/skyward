@@ -573,6 +573,8 @@ switch_and_reboot = "滑動以切換並重新啟動"
 remove = "滑動以刪除"
 
 [page]
+modules = "模块管理"
+lkm = "内核模块"
 home = "主頁"
 wlan = "Wi-Fi"
 decrypt = "解密"
@@ -1533,3 +1535,22 @@ none = "沒有可安裝的檔案"
 no_usb_drive = "未連接 USB 隨身碟"
 connect_usb_drive = "透過 OTG 連接 USB 隨身碟後，將在此顯示其中的檔案。"
 usb_drive_format = "請使用 FAT32 或 exFAT 格式的 USB 隨身碟。{why}"
+
+[modules]
+reading = "正在读取模块…"
+note = "在这里关闭的模块，系统启动时不会运行；标记删除的模块会在下次启动时被移除。"
+none = "数据分区里没有模块。"
+open_first = "请先解密数据分区。"
+unreadable = "读不出模块列表。"
+remove = "删除？"
+
+[lkm]
+kmi = "内核：{kmi}"
+note = "把某个分支的内核模块写进手机启动用的镜像。写之前会先保留被替换的镜像，可以随时在本页恢复。"
+patching = "正在用 {provider} 修补…"
+downloading = "已下载 {done} / {total}"
+written = "已写入，下次启动使用修补后的镜像。"
+kept = "被替换的镜像保存在 {folder}。"
+rollback = "恢复被修补前的镜像"
+failed = "失败。"
+unreadable = "读不出内核的 KMI。"

@@ -1,6 +1,8 @@
 use crate::backup;
 use crate::decrypt::{self, Decryptor};
 use crate::filework;
+use crate::lkm::{self, LKM_INTO};
+use crate::modules as ksu_modules;
 use crate::haptics::Haptics;
 use crate::relabel;
 use crate::input::{monotonic_ms, Event, Inputs};
@@ -1291,6 +1293,8 @@ struct Pages<'a> {
     worker: Option<filework::Worker>,
     /// Giving the data partition's files their SELinux labels under way.
     relabeler: Option<filework::Worker>,
+    /// Patching a kernel module into the image the phone starts from.
+    lkm: Option<lkm::Worker>,
     /// Backing up or restoring under way.
     backuper: Option<backup::Worker>,
     /// An update's merge followed: one the recovery found under way, which
@@ -1555,6 +1559,7 @@ impl<'a> Pages<'a> {
             part_worker: None,
             worker: None,
             relabeler: None,
+            lkm: None,
             backuper: None,
             merger: None,
             systems_worker,
@@ -1767,6 +1772,7 @@ impl<'a> Pages<'a> {
         self.measurer_told();
         self.files_told(now)?;
         self.relabel_told(now);
+        self.lkm_told(now);
         self.parts_told(now)?;
         self.backup_told(now);
         self.merge_told(now)?;
@@ -2212,7 +2218,63 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// What giving the data partition's files their labels told.
+    /// What patching a module into the image the phone starts from has told
+    /// since the last look, and whether it has ended.
+    fn lkm_told(&mut self, now: u64) {
+        let told = self.lkm.as_ref().map(lkm::Worker::events).unwrap_or_default();
+        let mut ended = false;
+        for event in told {
+            match event {
+                lkm::Event::Asking => self.app.lkm_stage(skyward_ui::app::LkmStage::Asking),
+                lkm::Event::Found { tag, module, .. } => self.app.lkm_stage(skyward_ui::app::LkmStage::Found { tag, module }),
+                lkm::Event::Downloading { done, total } => self.app.lkm_stage(skyward_ui::app::LkmStage::Downloading { done, total }),
+                lkm::Event::Reading => self.app.lkm_stage(skyward_ui::app::LkmStage::Reading),
+                lkm::Event::Patching => self.app.lkm_stage(skyward_ui::app::LkmStage::Patching),
+                lkm::Event::Writing { done, total } => self.app.lkm_stage(skyward_ui::app::LkmStage::Writing { done, total }),
+                lkm::Event::Written { kept } => {
+                    self.app.lkm_ended(Ok(kept.display().to_string()));
+                    ended = true;
+                }
+                lkm::Event::Failed(why) => {
+                    self.app.lkm_ended(Err(why));
+                    ended = true;
+                }
+            }
+        }
+        if ended || self.lkm.as_ref().is_some_and(lkm::Worker::ended) {
+            self.lkm = None;
+        }
+        let _ = now;
+    }
+
+    /// Start patching `provider`'s module into the image the phone starts
+    /// from, where nothing is being patched already.
+    fn patch_lkm(&mut self, provider: &str) -> Result<()> {
+        ensure!(self.lkm.is_none(), "a module is being patched already");
+        let Some(provider) = skyward_net::ksu::Provider::find(provider) else {
+            anyhow::bail!("{provider} is not a provider the page offers");
+        };
+        let kmi = lkm::kmi().map_err(|e| anyhow::anyhow!("{e:#}"))?;
+        let task = lkm::Task { provider, kmi, slot: lkm::slot(), into: PathBuf::from(LKM_INTO) };
+        self.app.lkm_started(provider.name);
+        self.lkm = Some(lkm::Worker::start(task, self.servers.clone())?);
+        Ok(())
+    }
+
+    /// Say how a change to a module went, and read the list again where it
+    /// went.
+    fn report_module(&mut self, done: Result<(), String>, now: u64) {
+        match done {
+            Ok(()) => {
+                let rows = ksu_modules::list(Path::new(ksu_modules::MODULES))
+                    .map(|rows| rows.into_iter().map(module_row).collect())
+                    .map_err(|e| format!("{e:#}"));
+                self.app.set_modules(rows);
+            }
+            Err(why) => self.app.report(&why, now),
+        }
+    }
+
     fn relabel_told(&mut self, now: u64) {
         let told = self.relabeler.as_ref().map(filework::Worker::events).unwrap_or_default();
         let mut relabeled = false;
@@ -2785,6 +2847,26 @@ impl Pages<'_> {
             Effect::StopRelabel => self.relabeler.as_ref().context("there is no relabeling to stop")?.stop(),
             // Partitions that cannot be read are the page's to say.
             Effect::ReadFilesystems => self.app.set_filesystems(read_filesystems().map_err(|e| format!("{e:#}"))),
+            Effect::ReadModules => {
+                let rows = ksu_modules::list(Path::new(ksu_modules::MODULES))
+                    .map(|rows| rows.into_iter().map(module_row).collect())
+                    .map_err(|e| format!("{e:#}"));
+                self.app.set_modules(rows);
+            }
+            Effect::ReadKmi => self.app.set_lkm_kmi(lkm::kmi().map_err(|e| format!("{e:#}"))),
+            Effect::SetModuleDisabled { id, disabled } => {
+                let done = with_module(&id, |m| ksu_modules::set_disabled(Path::new(ksu_modules::MODULES), m, disabled));
+                self.report_module(done, now);
+            }
+            Effect::SetModuleRemoving { id, removing } => {
+                let done = with_module(&id, |m| ksu_modules::set_removing(Path::new(ksu_modules::MODULES), m, removing));
+                self.report_module(done, now);
+            }
+            Effect::PatchLkm { provider } => self.patch_lkm(&provider)?,
+            Effect::RollbackLkm => {
+                let done = lkm::rollback(Path::new(LKM_INTO)).map(|kept| format!("{}", kept.display()));
+                self.app.lkm_ended(done.map_err(|e| format!("{e:#}")));
+            }
             Effect::Filesystem { name, action } => self.filesystem(&name, action, now)?,
             Effect::Backup { parts, place, compress, verify, name, note } => self.back_up(parts, place, compress, verify, (name, note), now)?,
             Effect::Restore { place, name, parts } => self.restore(place, &name, parts, now)?,
@@ -3359,6 +3441,26 @@ impl Pages<'_> {
     }
 }
 
+/// One module as the page lists it.
+fn module_row(m: ksu_modules::Module) -> skyward_ui::app::ModuleRow {
+    skyward_ui::app::ModuleRow {
+        id: m.id,
+        name: m.name,
+        version: m.version,
+        author: m.author,
+        description: m.description,
+        disabled: m.disabled,
+        removing: m.removing,
+    }
+}
+
+/// Do something to the module named `id`, which the list already holds.
+fn with_module(id: &str, act: impl FnOnce(&ksu_modules::Module) -> anyhow::Result<()>) -> Result<(), String> {
+    let rows = ksu_modules::list(Path::new(ksu_modules::MODULES)).map_err(|e| format!("{e:#}"))?;
+    let module = rows.into_iter().find(|m| m.id == id).ok_or_else(|| format!("{id} is no longer there"))?;
+    act(&module).map_err(|e| format!("{e:#}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3396,3 +3498,4 @@ mod tests {
         fs::remove_dir_all(&into).unwrap();
     }
 }
+

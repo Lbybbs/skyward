@@ -659,6 +659,8 @@ remove = "Slide to remove"
 # What pages are called, both on the rows that open them and in their own
 # titles.
 [page]
+modules = "Modules"
+lkm = "Kernel module"
 home = "Home"
 wlan = "Wi-Fi"
 decrypt = "Decrypt"
@@ -1775,3 +1777,22 @@ none = "Nothing here to install"
 no_usb_drive = "No USB drive"
 connect_usb_drive = "Connect a USB drive through OTG to see its files here."
 usb_drive_format = "Use a USB drive formatted as FAT32 or exFAT. {why}"
+
+[modules]
+reading = "Reading the modules…"
+note = "Turned off here, a module does not run when the system starts; one marked for removal is taken away by the next start."
+none = "The data partition holds no modules."
+open_first = "Open the data partition first."
+unreadable = "Could not read the modules."
+remove = "Remove?"
+
+[lkm]
+kmi = "Kernel: {kmi}"
+note = "Writes one fork's module into the image the phone starts from. The image it replaces is kept first, and can be put back from this page."
+patching = "Patching with {provider}…"
+downloading = "Downloading {done} of {total}"
+written = "Written: the phone starts the patched image next time."
+kept = "The image it replaced is kept in {folder}."
+rollback = "Put back the image that was patched"
+failed = "It failed."
+unreadable = "Could not read the kernel's KMI."

@@ -573,6 +573,8 @@ switch_and_reboot = "スライドして切り替えと再起動"
 remove = "スライドして削除"
 
 [page]
+modules = "Modules"
+lkm = "Kernel module"
 home = "ホーム"
 wlan = "Wi-Fi"
 decrypt = "復号"
@@ -1533,3 +1535,22 @@ none = "インストールできるファイルなし"
 no_usb_drive = "USB ドライブなし"
 connect_usb_drive = "OTG で USB ドライブを接続すると、ここにファイルが表示されます。"
 usb_drive_format = "FAT32 または exFAT でフォーマットした USB ドライブを使用してください。{why}"
+
+[modules]
+reading = "Reading the modules…"
+note = "Turned off here, a module does not run when the system starts; one marked for removal is taken away by the next start."
+none = "The data partition holds no modules."
+open_first = "Open the data partition first."
+unreadable = "Could not read the modules."
+remove = "Remove?"
+
+[lkm]
+kmi = "Kernel: {kmi}"
+note = "Writes one fork's module into the image the phone starts from. The image it replaces is kept first, and can be put back from this page."
+patching = "Patching with {provider}…"
+downloading = "Downloading {done} of {total}"
+written = "Written: the phone starts the patched image next time."
+kept = "The image it replaced is kept in {folder}."
+rollback = "Put back the image that was patched"
+failed = "It failed."
+unreadable = "Could not read the kernel's KMI."

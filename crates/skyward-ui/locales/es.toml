@@ -583,6 +583,8 @@ switch_and_reboot = "Desliza para cambiar y reiniciar"
 remove = "Desliza para quitar"
 
 [page]
+modules = "Modules"
+lkm = "Kernel module"
 home = "Inicio"
 wlan = "Wi-Fi"
 decrypt = "Descifrar"
@@ -1559,3 +1561,22 @@ none = "Aquí no hay nada que instalar"
 no_usb_drive = "Sin unidad USB"
 connect_usb_drive = "Conecta una unidad USB por OTG para ver aquí sus archivos."
 usb_drive_format = "Usa una unidad USB con formato FAT32 o exFAT. {why}"
+
+[modules]
+reading = "Reading the modules…"
+note = "Turned off here, a module does not run when the system starts; one marked for removal is taken away by the next start."
+none = "The data partition holds no modules."
+open_first = "Open the data partition first."
+unreadable = "Could not read the modules."
+remove = "Remove?"
+
+[lkm]
+kmi = "Kernel: {kmi}"
+note = "Writes one fork's module into the image the phone starts from. The image it replaces is kept first, and can be put back from this page."
+patching = "Patching with {provider}…"
+downloading = "Downloading {done} of {total}"
+written = "Written: the phone starts the patched image next time."
+kept = "The image it replaced is kept in {folder}."
+rollback = "Put back the image that was patched"
+failed = "It failed."
+unreadable = "Could not read the kernel's KMI."

@@ -1,9 +1,9 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupField, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log,
-    Menu, Missing, Part, Pick, Place, Region, Rows,
+    LkmStage, Menu, Missing, ModuleRow, Part, Pick, Place, Region, Rows,
     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
+    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LKM_PROVIDERS, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -83,6 +83,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BackupName => backup_name(cx),
         Screen::BackupJob => backup_job(cx),
         Screen::Advanced => advanced(cx),
+        Screen::Modules => modules(cx),
+        Screen::Lkm => lkm(cx),
         Screen::Files => files(cx),
         Screen::FileInfo => file_info(cx),
         Screen::Permissions => permissions(cx),
@@ -2278,6 +2280,8 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal),
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
+        Row::new(l.pick(texts::page::MODULES)).icon(SLATE, Icon::Layers),
+        Row::new(l.pick(texts::page::LKM)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
     ]);
@@ -2286,6 +2290,8 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Terminal),
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Filesystems),
+        Action::Open(Screen::Modules),
+        Action::Open(Screen::Lkm),
         Action::Open(Screen::Logs),
         Action::Open(Screen::Update),
     ]);
@@ -4087,6 +4093,103 @@ pub fn unhandled(cx: &Ctx) -> Frame {
     Frame { back: false, ..Frame::new(t, c, out, l.pick(texts::unhandled::TITLE), top) }
 }
 
+/// The KernelSU or Magisk modules the data partition holds, each with the
+/// switch that turns it off before the system starts: a module that keeps
+/// the system from starting is turned off from here.
+pub fn modules(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let title = l.pick(texts::page::MODULES);
+    let mut y = widgets::paragraph(&mut c, t, f, top, l.pick(texts::modules::NOTE));
+    let bottom = match (&s.modules, &s.data) {
+        (_, Data::Open) => match &s.modules {
+            None => widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::modules::READING)).trail(Trail::None)]).bottom,
+            Some(Err(why)) => {
+                y = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::modules::UNREADABLE)).trail(Trail::None)]).bottom;
+                widgets::footnote(&mut c, t, f, y, why)
+            }
+            Some(Ok(rows)) if rows.is_empty() => {
+                widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::modules::NONE)).trail(Trail::None)]).bottom
+            }
+            Some(Ok(rows)) => {
+                let subs: Vec<String> = rows.iter().map(|r| module_under(l, r)).collect();
+                let shown: Vec<Row> = rows.iter().zip(&subs).map(|(r, sub)| Row::new(&r.name).subtitle(sub).trail(Trail::Switch(!r.disabled))).collect();
+                let list = widgets::list(&mut c, t, f, y, &shown);
+                out.extend(hits(&list.rows, &(0..rows.len()).map(Action::ModuleDisabled).collect::<Vec<_>>()));
+                list.bottom
+            }
+        },
+        _ => {
+            y = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::modules::OPEN_FIRST)).trail(Trail::None)]).bottom;
+            y
+        }
+    };
+    Frame::new(t, fit(c, t, bottom), out, title, top)
+}
+
+/// What a module's row says under its name: its version and who made it,
+/// and whether the next start takes it away.
+fn module_under(l: Lang, row: &ModuleRow) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !row.version.is_empty() {
+        parts.push(row.version.clone());
+    }
+    if !row.author.is_empty() {
+        parts.push(row.author.clone());
+    }
+    if row.removing {
+        parts.push(l.pick(texts::modules::REMOVE).into());
+    }
+    if parts.is_empty() {
+        row.id.clone()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+/// The kernel module a phone's root runs from: the KMI its kernel is, the
+/// forks that publish one for it, and putting the image that was patched
+/// back.
+pub fn lkm(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let title = l.pick(texts::page::LKM);
+    let mut y = match &s.lkm_kmi {
+        Some(Ok(kmi)) => widgets::paragraph(&mut c, t, f, top, &texts::lkm::kmi(l, kmi)),
+        Some(Err(why)) => widgets::paragraph(&mut c, t, f, top, why),
+        None => widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::lkm::UNREADABLE)).trail(Trail::None)]).bottom,
+    };
+    y = widgets::paragraph(&mut c, t, f, y, l.pick(texts::lkm::NOTE));
+    let shown: Vec<Row> = LKM_PROVIDERS.iter().map(|name| Row::new(name).trail(Trail::Arrow)).collect();
+    let list = widgets::list(&mut c, t, f, y, &shown);
+    out.extend(hits(&list.rows, &(0..shown.len()).map(Action::PatchLkm).collect::<Vec<_>>()));
+    let mut y = list.bottom;
+    if let Some(job) = &s.lkm {
+        let stage = match &job.stage {
+            LkmStage::Asking => texts::lkm::patching(l, &job.provider),
+            LkmStage::Found { tag, module } => format!("{} {tag}: {module}", job.provider),
+            LkmStage::Downloading { done, total } => texts::lkm::downloading(l, *done, *total),
+            LkmStage::Reading | LkmStage::Patching => texts::lkm::patching(l, &job.provider),
+            LkmStage::Writing { done, total } => texts::lkm::downloading(l, *done, *total),
+        };
+        y = widgets::footnote(&mut c, t, f, y, &stage);
+        if let Some(end) = &job.end {
+            let note = match end {
+                Ok(kept) => format!("{} {}", l.pick(texts::lkm::WRITTEN), texts::lkm::kept(l, kept)),
+                Err(why) => format!("{} {why}", l.pick(texts::lkm::FAILED)),
+            };
+            y = widgets::footnote(&mut c, t, f, y, &note);
+        }
+    }
+    let rollback = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::lkm::ROLLBACK)).trail(Trail::None)]);
+    out.extend(hits(&rollback.rows, &[Action::RollbackLkm]));
+    Frame::new(t, fit(c, t, rollback.bottom), out, title, top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4159,3 +4262,4 @@ mod tests {
         assert_eq!((0..2).map(|k| part_state(Lang::Hant, &r, k)).collect::<Vec<_>>(), ["正在還原 50%", "已驗證"]);
     }
 }
+

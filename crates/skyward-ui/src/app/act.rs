@@ -341,6 +341,25 @@ impl App {
                 self.state.language_chosen = true;
                 self.refresh();
             }
+            Action::ReadModules => {
+                self.state.modules = None;
+                return vec![Effect::ReadModules];
+            }
+            Action::ModuleDisabled(k) => {
+                let Some(Ok(rows)) = &self.state.modules else { return Vec::new() };
+                let Some(row) = rows.get(k) else { return Vec::new() };
+                return vec![Effect::SetModuleDisabled { id: row.id.clone(), disabled: !row.disabled }];
+            }
+            Action::ModuleRemoving(k) => {
+                let Some(Ok(rows)) = &self.state.modules else { return Vec::new() };
+                let Some(row) = rows.get(k) else { return Vec::new() };
+                return vec![Effect::SetModuleRemoving { id: row.id.clone(), removing: !row.removing }];
+            }
+            Action::PatchLkm(k) => {
+                let Some(name) = LKM_PROVIDERS.get(k) else { return Vec::new() };
+                return vec![Effect::PatchLkm { provider: (*name).to_string() }];
+            }
+            Action::RollbackLkm => return vec![Effect::RollbackLkm],
             Action::BackupPart(k) => {
                 self.state.backup[k].toggle();
                 self.refresh();

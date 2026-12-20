@@ -573,6 +573,8 @@ switch_and_reboot = "Geser untuk beralih dan mulai ulang"
 remove = "Geser untuk hapus"
 
 [page]
+modules = "Modules"
+lkm = "Kernel module"
 home = "Beranda"
 wlan = "Wi-Fi"
 decrypt = "Dekripsi"
@@ -1533,3 +1535,22 @@ none = "Tidak ada yang dapat diinstal di sini"
 no_usb_drive = "Tidak ada drive USB"
 connect_usb_drive = "Hubungkan drive USB melalui OTG untuk melihat filenya di sini."
 usb_drive_format = "Gunakan drive USB berformat FAT32 atau exFAT. {why}"
+
+[modules]
+reading = "Reading the modules…"
+note = "Turned off here, a module does not run when the system starts; one marked for removal is taken away by the next start."
+none = "The data partition holds no modules."
+open_first = "Open the data partition first."
+unreadable = "Could not read the modules."
+remove = "Remove?"
+
+[lkm]
+kmi = "Kernel: {kmi}"
+note = "Writes one fork's module into the image the phone starts from. The image it replaces is kept first, and can be put back from this page."
+patching = "Patching with {provider}…"
+downloading = "Downloading {done} of {total}"
+written = "Written: the phone starts the patched image next time."
+kept = "The image it replaced is kept in {folder}."
+rollback = "Put back the image that was patched"
+failed = "It failed."
+unreadable = "Could not read the kernel's KMI."

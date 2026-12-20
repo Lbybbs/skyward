@@ -47,6 +47,7 @@ mod frame;
 mod input;
 mod install;
 mod keys;
+mod lkm;
 mod manager;
 mod mount;
 mod nav;
@@ -727,12 +728,12 @@ pub enum Effect {
     SetModuleDisabled { id: String, disabled: bool },
     /// Write or take away the marker that has the next start remove it.
     SetModuleRemoving { id: String, removing: bool },
-    /// Patch `provider`'s module for `kmi` into the image under `slot`,
-    /// keeping what it patches under `into`, and telling how it goes with
-    /// [`App::lkm_event`].
-    PatchLkm { provider: &'static str, slot: String, kmi: String, into: std::path::PathBuf },
-    /// Put back the image that was patched, from under `into`.
-    RollbackLkm { into: std::path::PathBuf },
+    /// Patch the named provider's module into the image the phone starts
+    /// from, telling how it goes with [`App::lkm_started`] and the events
+    /// that follow.
+    PatchLkm { provider: String },
+    /// Put back the image that was patched, keeping what the work kept.
+    RollbackLkm,
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,
@@ -1928,3 +1929,7 @@ impl App {
         self.dirty = true;
     }
 }
+
+/// The KernelSU forks the kernel module page offers, by the names their
+/// releases use; what each one publishes is `skyward_net::ksu`'s to know.
+pub const LKM_PROVIDERS: [&str; 4] = ["KernelSU", "SukiSU", "KernelSU-Next", "FinaSU"];
