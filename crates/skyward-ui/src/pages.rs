@@ -1,9 +1,9 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupField, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log,
-    LkmStage, Menu, Missing, ModuleRow, Part, Pick, Place, Region, Rows,
+    LkmChoice, LkmStage, Menu, Missing, ModuleRow, Part, Pick, Place, Region, Rows,
     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LKM_CHANNELS, LKM_PARTITIONS, LKM_PROVIDERS, LKM_SLOTS, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
+    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LKM_PARTITIONS, LKM_PROVIDERS, LKM_SLOTS, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -155,6 +155,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
         Confirm::RemoveSystem => (confirm::REMOVE, true),
         Confirm::InstallSystem => (confirm::INSTALL, false),
+        Confirm::PatchLkm => (confirm::PATCH_LKM, true),
         Confirm::ForgetNetwork => return (s.lang.among("滑动以忘记网络", "滑動以忘記網路", "Slide to forget the network"), true),
     };
     (s.lang.pick(label), danger)
@@ -4166,13 +4167,19 @@ pub fn lkm(cx: &Ctx) -> Frame {
     y = widgets::paragraph(&mut c, t, f, y, l.pick(texts::lkm::NOTE));
     let slot = LKM_SLOTS[s.lkm_slot];
     let partition = LKM_PARTITIONS[s.lkm_partition];
-    let channel = LKM_CHANNELS[s.lkm_channel];
-    let choices = widgets::list(&mut c, t, f, y, &[
-        Row::new(partition).trail(Trail::Choice(partition)),
-        Row::new(slot).trail(Trail::Choice(slot)),
-        Row::new(channel).trail(Trail::Choice(channel)),
-    ]);
-    out.extend(hits(&choices.rows, &[Action::CycleLkmPartition, Action::CycleLkmSlot, Action::CycleLkmChannel]));
+    let channels = [l.pick(texts::lkm::STABLE), l.pick(texts::lkm::PREVIEW)];
+    let channel = channels[s.lkm_channel];
+    let rows = [
+        Row::new(l.pick(texts::lkm::PARTITION)).trail(Trail::Choice(partition)),
+        Row::new(l.pick(texts::lkm::SLOT)).trail(Trail::Choice(slot)),
+        Row::new(l.pick(texts::lkm::CHANNEL)).trail(Trail::Choice(channel)),
+    ];
+    let active = match s.lkm_choosing { Some(LkmChoice::Partition) => Some(0), Some(LkmChoice::Slot) => Some(1), Some(LkmChoice::Channel) => Some(2), None => None };
+    let choices = widgets::list_active(&mut c, t, f, y, &rows, active);
+    out.extend(hits(
+        &choices.rows,
+        &[Action::ChooseLkm(LkmChoice::Partition), Action::ChooseLkm(LkmChoice::Slot), Action::ChooseLkm(LkmChoice::Channel)],
+    ));
     let y = choices.bottom + t.m.card_gap;
     let pick = s.lkm_pick;
     let shown: Vec<Row> = LKM_PROVIDERS
@@ -4184,12 +4191,17 @@ pub fn lkm(cx: &Ctx) -> Frame {
     out.extend(hits(&list.rows, &(0..shown.len()).map(Action::PickLkm).collect::<Vec<_>>()));
     let mut y = list.bottom;
     // Patching is shown once a provider is picked: what it does, and the
-    // control that starts it.
+    // slider that starts it. While it runs there is no slider: what it
+    // does shows under it instead.
+    let running = s.lkm.as_ref().is_some_and(|j| j.end.is_none());
     if pick.is_some() {
         y = widgets::paragraph(&mut c, t, f, y + t.m.card_gap, l.pick(texts::lkm::WARNING));
-        let start = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::lkm::START)).trail(Trail::Switch(true))]);
-        out.extend(hits(&start.rows, &[Action::StartLkm]));
-        y = start.bottom;
+        if !running {
+            let (label, danger) = confirm_label(Confirm::PatchLkm, s);
+            let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
+            out.push(Hit { rect: track, action: Action::Confirm(Confirm::PatchLkm) });
+            y = track.y + track.h;
+        }
     }
     if let Some(job) = &s.lkm {
         let found = match &job.stage {
@@ -4221,9 +4233,31 @@ pub fn lkm(cx: &Ctx) -> Frame {
             y = widgets::paragraph(&mut c, t, f, y + t.m.card_gap, &lines.join("\n"));
         }
     }
-    let rollback = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::lkm::ROLLBACK)).trail(Trail::None)]);
-    out.extend(hits(&rollback.rows, &[Action::RollbackLkm]));
-    Frame::new(t, fit(c, t, rollback.bottom), out, title, top)
+    // Nothing is put back while the image is being written.
+    if !running {
+        let rollback = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::lkm::ROLLBACK)).trail(Trail::None)]);
+        out.extend(hits(&rollback.rows, &[Action::RollbackLkm]));
+        y = rollback.bottom;
+    }
+    let mut c = fit(c, t, y);
+    // A list of choices opens over its row and takes every touch: one on a
+    // choice takes it, one anywhere else closes the list.
+    if let Some(choosing) = s.lkm_choosing {
+        let (row, names, chosen): (Rect, Vec<&str>, usize) = match choosing {
+            LkmChoice::Partition => (choices.rows[0], LKM_PARTITIONS.to_vec(), s.lkm_partition),
+            LkmChoice::Slot => (choices.rows[1], LKM_SLOTS.to_vec(), s.lkm_slot),
+            LkmChoice::Channel => (choices.rows[2], channels.to_vec(), s.lkm_channel),
+        };
+        let held = s.held.iter().find_map(|a| match a {
+            Action::PickLkmChoice(k) if *k < names.len() => Some(*k),
+            _ => None,
+        });
+        out.clear();
+        out.push(Hit { rect: Rect::new(0.0, 0.0, t.m.w as f32, c.h as f32), action: Action::CloseLkmChoices });
+        let list = widgets::choices(&mut c, t, f, row, &names, Some(chosen), held);
+        out.extend(hits(&list, &(0..names.len()).map(Action::PickLkmChoice).collect::<Vec<_>>()));
+    }
+    Frame::new(t, c, out, title, top)
 }
 
 #[cfg(test)]
@@ -4298,4 +4332,3 @@ mod tests {
         assert_eq!((0..2).map(|k| part_state(Lang::Hant, &r, k)).collect::<Vec<_>>(), ["正在還原 50%", "已驗證"]);
     }
 }
-

@@ -230,6 +230,9 @@ pub struct State {
     /// The provider picked to patch with, by its place in [`LKM_PROVIDERS`];
     /// none until one is, and patching waits for the warning to be read.
     pub lkm_pick: Option<usize>,
+    /// The row of the kernel module page whose list of choices is open
+    /// over the page, if any.
+    pub lkm_choosing: Option<LkmChoice>,
     /// Which of them the page for one shows, and what it is to do to it:
     /// a repair, which leaves what it holds as it is, until another is
     /// chosen.
@@ -369,6 +372,7 @@ impl Default for State {
             lkm_partition: 0,
             lkm_channel: 0,
             lkm_pick: None,
+            lkm_choosing: None,
             fs_chosen: 0,
             fs_action: FsAction::Repair,
             part_work: None,

@@ -2269,14 +2269,14 @@ impl Pages<'_> {
     /// Say how a change to a module went, and read the list again where it
     /// went.
     fn report_module(&mut self, done: Result<(), String>, now: u64) {
-        match done {
-            Ok(()) => {
-                let rows = ksu_modules::list(Path::new(ksu_modules::MODULES))
-                    .map(|rows| rows.into_iter().map(module_row).collect())
-                    .map_err(|e| format!("{e:#}"));
-                self.app.set_modules(rows);
-            }
-            Err(why) => self.app.report(&why, now),
+        // Whether or not the mark went in, the list is read again: a mark
+        // that could not be made leaves the switch where the list says.
+        let rows = ksu_modules::list(Path::new(ksu_modules::MODULES))
+            .map(|rows| rows.into_iter().map(module_row).collect())
+            .map_err(|e| format!("{e:#}"));
+        self.app.set_modules(rows);
+        if let Err(why) = done {
+            self.app.report(&why, now);
         }
     }
 
@@ -3503,4 +3503,3 @@ mod tests {
         fs::remove_dir_all(&into).unwrap();
     }
 }
-

@@ -265,6 +265,15 @@ impl App {
                 self.state.restore = None;
                 self.state.asking_delete = false;
             }
+            // A list of choices open over the kernel module page closes
+            // first, and the choice made before it stays.
+            Screen::Lkm => {
+                if climb && self.state.lkm_choosing.is_some() {
+                    self.state.lkm_choosing = None;
+                    self.refresh();
+                    return false;
+                }
+            }
             // What was typed and not done with is given up.
             Screen::BackupName => self.state.naming = None,
             // The page stays while Skyward is updated: once downloaded, the

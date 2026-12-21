@@ -655,6 +655,7 @@ merge = "Slide to merge"
 fix = "Slide to fix"
 switch_and_reboot = "Slide to switch and reboot"
 remove = "Slide to remove"
+patch_lkm = "Slide to patch and write"
 
 # What pages are called, both on the rows that open them and in their own
 # titles.
@@ -1787,7 +1788,6 @@ unreadable = "Could not read the modules."
 remove = "Remove?"
 
 [lkm]
-start = "Patch and write it in"
 warning = "This writes the module into the image the phone starts from. It is not signed: the phone starts it only while its bootloader stays unlocked, and an image that does not start is put back from this page."
 kmi = "Kernel: {kmi}"
 note = "Writes one fork's module into the image the phone starts from. The image it replaces is kept first, and can be put back from this page."
@@ -1798,3 +1798,8 @@ kept = "The image it replaced is kept in {folder}."
 rollback = "Put back the image that was patched"
 failed = "It failed."
 unreadable = "Could not read the kernel's KMI."
+partition = "Partition"
+slot = "Slot"
+channel = "Channel"
+stable = "Stable"
+preview = "Preview / CI"

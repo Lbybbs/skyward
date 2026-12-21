@@ -346,44 +346,67 @@ impl App {
                 return vec![Effect::ReadModules];
             }
             Action::ModuleDisabled(k) => {
-                let Some(Ok(rows)) = &self.state.modules else { return Vec::new() };
-                let Some(row) = rows.get(k) else { return Vec::new() };
-                return vec![Effect::SetModuleDisabled { id: row.id.clone(), disabled: !row.disabled }];
+                // The switch moves at once; the runtime then writes or
+                // takes away the mark, and tells what the list holds.
+                let Some(Ok(rows)) = &mut self.state.modules else { return Vec::new() };
+                let Some(row) = rows.get_mut(k) else { return Vec::new() };
+                row.disabled = !row.disabled;
+                let (id, disabled) = (row.id.clone(), row.disabled);
+                self.refresh();
+                return vec![Effect::SetModuleDisabled { id, disabled }];
             }
             Action::ModuleRemoving(k) => {
-                let Some(Ok(rows)) = &self.state.modules else { return Vec::new() };
-                let Some(row) = rows.get(k) else { return Vec::new() };
-                return vec![Effect::SetModuleRemoving { id: row.id.clone(), removing: !row.removing }];
+                let Some(Ok(rows)) = &mut self.state.modules else { return Vec::new() };
+                let Some(row) = rows.get_mut(k) else { return Vec::new() };
+                row.removing = !row.removing;
+                let (id, removing) = (row.id.clone(), row.removing);
+                self.refresh();
+                return vec![Effect::SetModuleRemoving { id, removing }];
             }
             Action::PickLkm(k) => {
-                if LKM_PROVIDERS.get(k).is_none() {
+                if LKM_PROVIDERS.get(k).is_none() || self.state.lkm_pick == Some(k) {
                     return Vec::new();
                 }
                 self.state.lkm_pick = Some(k);
+                self.refresh();
                 return Vec::new();
             }
-            Action::StartLkm => {
-                let Some(k) = self.state.lkm_pick else { return Vec::new() };
-                let Some(name) = LKM_PROVIDERS.get(k) else { return Vec::new() };
-                return vec![Effect::PatchLkm {
-                    provider: (*name).to_string(),
-                    slot: LKM_SLOTS[self.state.lkm_slot].to_string(),
-                    partition: LKM_PARTITIONS[self.state.lkm_partition].to_string(),
-                    channel: self.state.lkm_channel,
-                }];
+            Action::ChooseLkm(which) => {
+                self.state.lkm_choosing = Some(which);
+                // The page draws the row held down while its list is open.
+                self.row_press = None;
+                self.row_art = None;
+                self.refresh();
             }
-            Action::RollbackLkm => return vec![Effect::RollbackLkm],
-            Action::CycleLkmSlot => {
-                self.state.lkm_slot = (self.state.lkm_slot + 1) % LKM_SLOTS.len();
-                return Vec::new();
+            Action::PickLkmChoice(k) => {
+                let Some(which) = self.state.lkm_choosing.take() else { return Vec::new() };
+                let at = match which {
+                    LkmChoice::Partition => &mut self.state.lkm_partition,
+                    LkmChoice::Slot => &mut self.state.lkm_slot,
+                    LkmChoice::Channel => &mut self.state.lkm_channel,
+                };
+                let count = match which {
+                    LkmChoice::Partition => LKM_PARTITIONS.len(),
+                    LkmChoice::Slot => LKM_SLOTS.len(),
+                    LkmChoice::Channel => LKM_CHANNELS.len(),
+                };
+                if k < count {
+                    *at = k;
+                }
+                self.refresh();
             }
-            Action::CycleLkmPartition => {
-                self.state.lkm_partition = (self.state.lkm_partition + 1) % LKM_PARTITIONS.len();
-                return Vec::new();
+            Action::CloseLkmChoices => {
+                if self.state.lkm_choosing.take().is_some() {
+                    self.refresh();
+                }
             }
-            Action::CycleLkmChannel => {
-                self.state.lkm_channel = (self.state.lkm_channel + 1) % LKM_CHANNELS.len();
-                return Vec::new();
+            Action::RollbackLkm => {
+                // What is being written is left alone: the page offers no
+                // way back until the patch has ended.
+                if self.state.lkm.as_ref().is_some_and(|j| j.end.is_none()) {
+                    return Vec::new();
+                }
+                return vec![Effect::RollbackLkm];
             }
             Action::BackupPart(k) => {
                 self.state.backup[k].toggle();
@@ -1028,6 +1051,20 @@ impl App {
                     fx.push(Effect::InstallSystem { size: choice.sizes[choice.size] });
                     self.state.install = Install::Systeming { name: choice.name.clone(), stage: None };
                     self.refresh();
+                }
+            }
+            Confirm::PatchLkm => {
+                let busy = self.state.lkm.as_ref().is_some_and(|j| j.end.is_none());
+                if let (Some(k), false) = (self.state.lkm_pick, busy)
+                    && let Some(name) = LKM_PROVIDERS.get(k)
+                {
+                    self.state.lkm_choosing = None;
+                    fx.push(Effect::PatchLkm {
+                        provider: (*name).to_string(),
+                        slot: LKM_SLOTS[self.state.lkm_slot].to_string(),
+                        partition: LKM_PARTITIONS[self.state.lkm_partition].to_string(),
+                        channel: self.state.lkm_channel,
+                    });
                 }
             }
             // Forgetting is the details page's own row, or a row of what is

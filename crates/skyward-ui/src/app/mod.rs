@@ -262,6 +262,9 @@ pub enum Confirm {
     RemoveSystem,
     /// Install the system the installer holds with the room chosen.
     InstallSystem,
+    /// Patch the kernel module the kernel module page picked into the
+    /// image the phone starts from.
+    PatchLkm,
     /// Forget the network the WLAN page offers, with the password kept for
     /// it. A swipe then does it.
     ForgetNetwork,
@@ -475,16 +478,15 @@ pub enum Action {
     /// Pick the provider at that place in the list: the page then shows
     /// what patching it does, and a control to start it.
     PickLkm(usize),
-    /// Start patching with the provider picked.
-    StartLkm,
+    /// Open the list of `which` over its row on the kernel module page.
+    ChooseLkm(LkmChoice),
+    /// Take the choice at that place in the list open over its row, and
+    /// close the list.
+    PickLkmChoice(usize),
+    /// Close the list open over the kernel module page, choosing nothing.
+    CloseLkmChoices,
     /// Put back the image that was patched.
     RollbackLkm,
-    /// Choose the next slot to patch.
-    CycleLkmSlot,
-    /// Choose the next partition to patch.
-    CycleLkmPartition,
-    /// Choose the next channel to take the module from.
-    CycleLkmChannel,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -1948,5 +1950,17 @@ pub const LKM_SLOTS: [&str; 2] = ["_a", "_b"];
 /// The partitions it patches by name.
 pub const LKM_PARTITIONS: [&str; 2] = ["init_boot", "boot"];
 
-/// The channels it takes a module from, by the names the page shows.
+/// The channels it takes a module from, in the order the page offers them:
+/// the newest release, and the newest of any kind. The page names each in
+/// the language spoken; the runtime takes them by this place.
 pub const LKM_CHANNELS: [&str; 2] = ["正式版", "预览 / CI"];
+
+/// The kernel module page's rows that open a list to choose from: the
+/// partition the module is patched into, its slot, and the channel it is
+/// taken from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LkmChoice {
+    Partition,
+    Slot,
+    Channel,
+}
