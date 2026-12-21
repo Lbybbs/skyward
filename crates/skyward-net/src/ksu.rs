@@ -23,6 +23,19 @@ pub enum Naming {
     Plain,
 }
 
+/// Which of a fork's releases a build is taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// The newest release GitHub marks as a release, not a pre-release.
+    Stable,
+    /// The newest release of any kind, pre-releases included: what the
+    /// fork's own CI publishes before a release is cut.
+    Preview,
+}
+
+/// The channels the page offers, in the order it lists them.
+pub const CHANNELS: [(&str, Channel); 2] = [("正式版", Channel::Stable), ("预览 / CI", Channel::Preview)];
+
 /// One fork's releases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Provider {
@@ -62,6 +75,11 @@ impl Provider {
     /// downloads anything.
     pub fn latest_url(&self) -> String {
         format!("https://api.github.com/repos/{}/releases/latest", self.repo)
+    }
+
+    /// Where GitHub lists the fork's releases, newest first.
+    pub fn releases_url(&self) -> String {
+        format!("https://api.github.com/repos/{}/releases?per_page=10", self.repo)
     }
 
     pub fn find(name: &str) -> Option<Provider> {
@@ -155,17 +173,37 @@ pub fn parse(provider: Provider, answer: &str, kmi: &str, abi: &str) -> Result<R
     Ok(Release { tag: answer.tag_name, module, patcher })
 }
 
-/// Ask GitHub for one fork's newest release and what it holds for `kmi`.
-pub fn latest(agent: &ureq::Agent, provider: Provider, kmi: &str, abi: &str) -> Result<Release> {
+/// Ask GitHub for the release `channel` takes from `provider`, and what it
+/// holds for `kmi`.
+pub fn latest(agent: &ureq::Agent, provider: Provider, kmi: &str, abi: &str, channel: Channel) -> Result<Release> {
+    let url = match channel {
+        Channel::Stable => provider.latest_url(),
+        Channel::Preview => provider.releases_url(),
+    };
     let asked = agent
-        .get(&provider.latest_url())
+        .get(&url)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", API_VERSION)
         .header("User-Agent", "skyward")
         .call()
-        .with_context(|| format!("ask GitHub for {}'s newest release", provider.name))?;
+        .with_context(|| format!("ask GitHub for {}'s releases", provider.name))?;
     let answer = asked.into_body().read_to_string().context("read GitHub's answer")?;
-    parse(provider, &answer, kmi, abi)
+    match channel {
+        Channel::Stable => parse(provider, &answer, kmi, abi),
+        // The list holds every release, newest first; the first that carries
+        // this kernel's module is the newest one the page can offer.
+        Channel::Preview => {
+            let list: Vec<serde_json::Value> = serde_json::from_str(&answer).context("read the releases")?;
+            let mut last = None;
+            for entry in list {
+                match parse(provider, &entry.to_string(), kmi, abi) {
+                    Ok(release) => return Ok(release),
+                    Err(e) => last = Some(e),
+                }
+            }
+            Err(last.unwrap_or_else(|| anyhow::anyhow!("{} published no release", provider.name)))
+        }
+    }
 }
 
 #[cfg(test)]

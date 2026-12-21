@@ -3,7 +3,7 @@ use crate::app::{
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log,
     LkmStage, Menu, Missing, ModuleRow, Part, Pick, Place, Region, Rows,
     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LKM_PARTITIONS, LKM_PROVIDERS, LKM_SLOTS, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
+    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LKM_CHANNELS, LKM_PARTITIONS, LKM_PROVIDERS, LKM_SLOTS, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, starting,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -4166,17 +4166,39 @@ pub fn lkm(cx: &Ctx) -> Frame {
     y = widgets::paragraph(&mut c, t, f, y, l.pick(texts::lkm::NOTE));
     let slot = LKM_SLOTS[s.lkm_slot];
     let partition = LKM_PARTITIONS[s.lkm_partition];
+    let channel = LKM_CHANNELS[s.lkm_channel];
     let choices = widgets::list(&mut c, t, f, y, &[
         Row::new(partition).trail(Trail::Choice(partition)),
         Row::new(slot).trail(Trail::Choice(slot)),
+        Row::new(channel).trail(Trail::Choice(channel)),
     ]);
-    out.extend(hits(&choices.rows, &[Action::CycleLkmPartition, Action::CycleLkmSlot]));
+    out.extend(hits(&choices.rows, &[Action::CycleLkmPartition, Action::CycleLkmSlot, Action::CycleLkmChannel]));
     let y = choices.bottom + t.m.card_gap;
-    let shown: Vec<Row> = LKM_PROVIDERS.iter().map(|name| Row::new(name).trail(Trail::Arrow)).collect();
+    let pick = s.lkm_pick;
+    let shown: Vec<Row> = LKM_PROVIDERS
+        .iter()
+        .enumerate()
+        .map(|(k, name)| Row::new(name).trail(Trail::Check(pick == Some(k))))
+        .collect();
     let list = widgets::list(&mut c, t, f, y, &shown);
-    out.extend(hits(&list.rows, &(0..shown.len()).map(Action::PatchLkm).collect::<Vec<_>>()));
+    out.extend(hits(&list.rows, &(0..shown.len()).map(Action::PickLkm).collect::<Vec<_>>()));
     let mut y = list.bottom;
+    // Patching is shown once a provider is picked: what it does, and the
+    // control that starts it.
+    if pick.is_some() {
+        y = widgets::paragraph(&mut c, t, f, y + t.m.card_gap, l.pick(texts::lkm::WARNING));
+        let start = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::lkm::START)).trail(Trail::Switch(true))]);
+        out.extend(hits(&start.rows, &[Action::StartLkm]));
+        y = start.bottom;
+    }
     if let Some(job) = &s.lkm {
+        let found = match &job.stage {
+            LkmStage::Found { tag, module } => Some(format!("{tag} · {module}")),
+            _ => None,
+        };
+        if let Some(found) = found {
+            y = widgets::footnote(&mut c, t, f, y, &found);
+        }
         let stage = match &job.stage {
             LkmStage::Asking => texts::lkm::patching(l, &job.provider),
             LkmStage::Found { tag, module } => format!("{} {tag}: {module}", job.provider),

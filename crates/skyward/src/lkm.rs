@@ -133,6 +133,9 @@ pub enum Event {
 #[derive(Clone)]
 pub struct Task {
     pub provider: Provider,
+    /// Which of the provider's releases to take: its newest release, or the
+    /// newest of any kind, which its CI publishes.
+    pub channel: skyward_net::ksu::Channel,
     pub kmi: String,
     /// The slot whose image is patched, `_a` or `_b`.
     pub slot: String,
@@ -177,7 +180,7 @@ fn patch(task: &Task, servers: skyward_net::http::Servers, stop: &AtomicBool, te
     let log = |line: String| tell(Event::Log(line));
     tell(Event::Asking);
     let agent = skyward_net::http::agent(servers);
-    let release: Release = ksu::latest(&agent, task.provider, &task.kmi, ABI)?;
+    let release: Release = ksu::latest(&agent, task.provider, &task.kmi, ABI, task.channel)?;
     tell(Event::Found {
         tag: release.tag.clone(),
         module: release.module.name.clone(),
@@ -287,21 +290,6 @@ fn patch(task: &Task, servers: skyward_net::http::Servers, stop: &AtomicBool, te
     write_image(&partition, &whole)?;
     log(format!("written into {} ({} bytes)", partition.display(), whole.len()));
     tell(Event::Writing { done: image.len() as u64, total: image.len() as u64 });
-    // The vbmeta of the slot names the digest the stock image had, and the
-    // bootloader stops at a mismatch. It is rewritten with verification
-    // disabled before the phone starts again, the stock one kept first.
-    let vbmeta = Path::new(skyward_block::BY_NAME).join(format!("vbmeta{}", task.slot));
-    let stock_vbmeta = read_image(&vbmeta)?;
-    let kept_vbmeta = folder.join(BACKUP).join(format!("vbmeta{}-{}-{}.img", task.slot, task.provider.name.replace(' ', "-"), release.version()));
-    if !kept_vbmeta.exists() {
-        fs::write(&kept_vbmeta, &stock_vbmeta).with_context(|| format!("keep the vbmeta in {}", kept_vbmeta.display()))?;
-    }
-    let disabled = vbmeta_disabled(&stock_vbmeta)?;
-    let mut whole_vbmeta = vec![0u8; stock_vbmeta.len()];
-    whole_vbmeta[..disabled.len()].copy_from_slice(&disabled);
-    write_image(&vbmeta, &whole_vbmeta)?;
-    log(format!("{}: verification disabled ({} bytes, stock kept in {})", vbmeta.display(), disabled.len(), kept_vbmeta.display()));
-
     let _ = skyward_sys::kmsg(&format!("lkm: {} {} patched into {}", task.provider.name, release.tag, partition.display()));
     tell(Event::Written { kept });
     Ok(())
@@ -373,30 +361,6 @@ fn strip_footer(partition: &[u8]) -> Result<Vec<u8>> {
     Ok(partition[..size].to_vec())
 }
 
-/// A vbmeta holding no descriptors with verification disabled: the header
-/// the bootloader reads for `FLAVOR_VERIFICATION_DISABLED`, keeping the
-/// rollback index and location the stock one names, so that a patched image
-/// whose digest the stock vbmeta no longer names still starts.
-pub fn vbmeta_disabled(stock: &[u8]) -> Result<Vec<u8>> {
-    anyhow::ensure!(stock.len() >= 256 && &stock[..4] == b"AVB0", "the stock vbmeta is not one");
-    let be32 = |at: usize| u32::from_be_bytes(stock[at..at + 4].try_into().expect("four bytes"));
-    let be64 = |at: usize| u64::from_be_bytes(stock[at..at + 8].try_into().expect("eight bytes"));
-    let release = &stock[128..176];
-    let mut out = vec![0u8; 256];
-    out[..4].copy_from_slice(b"AVB0");
-    out[4..8].copy_from_slice(&be32(4).to_be_bytes()); // required major version
-    out[8..12].copy_from_slice(&be32(8).to_be_bytes()); // required minor version
-    // No authentication block: the algorithm says nothing signs this.
-    out[12..20].copy_from_slice(&0u64.to_be_bytes());
-    out[20..28].copy_from_slice(&0u64.to_be_bytes());
-    out[28..32].copy_from_slice(&0u32.to_be_bytes()); // AVB_ALGORITHM_TYPE_NONE
-    out[112..120].copy_from_slice(&be64(112).to_be_bytes()); // rollback index
-    out[120..124].copy_from_slice(&2u32.to_be_bytes()); // verification disabled
-    out[124..128].copy_from_slice(&be32(124).to_be_bytes()); // rollback index location
-    out[128..176].copy_from_slice(release);
-    Ok(out)
-}
-
 /// A file's digest in hex, for the log.
 fn sha256_hex(data: &[u8]) -> Result<String> {
     use sha2::{Digest, Sha256};
@@ -415,25 +379,6 @@ mod tests {
             "android16-6.12"
         );
         assert_eq!(parse_kmi("Linux version 5.10.198-android12-9-00001-g1234abcd").unwrap(), "android12-5.10");
-    }
-
-    #[test]
-    fn the_disabled_vbmeta_keeps_the_rollback_the_stock_one_names() {
-        let mut stock = vec![0u8; 512];
-        stock[..4].copy_from_slice(b"AVB0");
-        stock[4..8].copy_from_slice(&1u32.to_be_bytes());
-        stock[8..12].copy_from_slice(&0u32.to_be_bytes());
-        stock[112..120].copy_from_slice(&7u64.to_be_bytes());
-        stock[124..128].copy_from_slice(&3u32.to_be_bytes());
-        stock[128..133].copy_from_slice(b"stock");
-        let out = vbmeta_disabled(&stock).unwrap();
-        assert_eq!(out.len(), 256);
-        assert_eq!(&out[..4], b"AVB0");
-        assert_eq!(u32::from_be_bytes(out[28..32].try_into().unwrap()), 0, "no algorithm signs it");
-        assert_eq!(u32::from_be_bytes(out[120..124].try_into().unwrap()), 2, "verification disabled");
-        assert_eq!(u64::from_be_bytes(out[112..120].try_into().unwrap()), 7, "the rollback index stays");
-        assert_eq!(u32::from_be_bytes(out[124..128].try_into().unwrap()), 3, "and its location");
-        assert_eq!(&out[128..133], b"stock");
     }
 
     #[test]

@@ -224,6 +224,12 @@ pub struct State {
     pub lkm_slot: usize,
     /// Which partition is patched: 0 for `init_boot`, 1 for `boot`.
     pub lkm_partition: usize,
+    /// Which channel the module is taken from: 0 for the newest release, 1
+    /// for the newest release of any kind.
+    pub lkm_channel: usize,
+    /// The provider picked to patch with, by its place in [`LKM_PROVIDERS`];
+    /// none until one is, and patching waits for the warning to be read.
+    pub lkm_pick: Option<usize>,
     /// Which of them the page for one shows, and what it is to do to it:
     /// a repair, which leaves what it holds as it is, until another is
     /// chosen.
@@ -361,6 +367,8 @@ impl Default for State {
             lkm: None,
             lkm_slot: 0,
             lkm_partition: 0,
+            lkm_channel: 0,
+            lkm_pick: None,
             fs_chosen: 0,
             fs_action: FsAction::Repair,
             part_work: None,

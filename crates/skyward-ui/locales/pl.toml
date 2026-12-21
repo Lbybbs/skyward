@@ -1584,6 +1584,8 @@ unreadable = "Could not read the modules."
 remove = "Remove?"
 
 [lkm]
+start = "Patch and write it in"
+warning = "This writes the module into the image the phone starts from. It is not signed: the phone starts it only while its bootloader stays unlocked, and an image that does not start is put back from this page."
 kmi = "Kernel: {kmi}"
 note = "Writes one fork's module into the image the phone starts from. The image it replaces is kept first, and can be put back from this page."
 patching = "Patching with {provider}…"

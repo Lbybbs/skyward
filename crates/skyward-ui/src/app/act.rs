@@ -355,12 +355,21 @@ impl App {
                 let Some(row) = rows.get(k) else { return Vec::new() };
                 return vec![Effect::SetModuleRemoving { id: row.id.clone(), removing: !row.removing }];
             }
-            Action::PatchLkm(k) => {
+            Action::PickLkm(k) => {
+                if LKM_PROVIDERS.get(k).is_none() {
+                    return Vec::new();
+                }
+                self.state.lkm_pick = Some(k);
+                return Vec::new();
+            }
+            Action::StartLkm => {
+                let Some(k) = self.state.lkm_pick else { return Vec::new() };
                 let Some(name) = LKM_PROVIDERS.get(k) else { return Vec::new() };
                 return vec![Effect::PatchLkm {
                     provider: (*name).to_string(),
                     slot: LKM_SLOTS[self.state.lkm_slot].to_string(),
                     partition: LKM_PARTITIONS[self.state.lkm_partition].to_string(),
+                    channel: self.state.lkm_channel,
                 }];
             }
             Action::RollbackLkm => return vec![Effect::RollbackLkm],
@@ -370,6 +379,10 @@ impl App {
             }
             Action::CycleLkmPartition => {
                 self.state.lkm_partition = (self.state.lkm_partition + 1) % LKM_PARTITIONS.len();
+                return Vec::new();
+            }
+            Action::CycleLkmChannel => {
+                self.state.lkm_channel = (self.state.lkm_channel + 1) % LKM_CHANNELS.len();
                 return Vec::new();
             }
             Action::BackupPart(k) => {

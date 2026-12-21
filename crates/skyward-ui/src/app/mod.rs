@@ -472,15 +472,19 @@ pub enum Action {
     /// Mark the module at that place in the list to be removed by the next
     /// start, or take the mark back.
     ModuleRemoving(usize),
-    /// Patch the module of the provider at that place in the list into the
-    /// image the phone starts from.
-    PatchLkm(usize),
+    /// Pick the provider at that place in the list: the page then shows
+    /// what patching it does, and a control to start it.
+    PickLkm(usize),
+    /// Start patching with the provider picked.
+    StartLkm,
     /// Put back the image that was patched.
     RollbackLkm,
     /// Choose the next slot to patch.
     CycleLkmSlot,
     /// Choose the next partition to patch.
     CycleLkmPartition,
+    /// Choose the next channel to take the module from.
+    CycleLkmChannel,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -735,7 +739,7 @@ pub enum Effect {
     /// Patch the named provider's module into the image the phone starts
     /// from, telling how it goes with [`App::lkm_started`] and the events
     /// that follow.
-    PatchLkm { provider: String, slot: String, partition: String },
+    PatchLkm { provider: String, slot: String, partition: String, channel: usize },
     /// Put back the image that was patched, keeping what the work kept.
     RollbackLkm,
     /// Merge the update that waits in the slot the phone runs from,
@@ -1943,3 +1947,6 @@ pub const LKM_SLOTS: [&str; 2] = ["_a", "_b"];
 
 /// The partitions it patches by name.
 pub const LKM_PARTITIONS: [&str; 2] = ["init_boot", "boot"];
+
+/// The channels it takes a module from, by the names the page shows.
+pub const LKM_CHANNELS: [&str; 2] = ["正式版", "预览 / CI"];
