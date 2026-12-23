@@ -2,7 +2,7 @@
 //! for good: it is signed with the keys the phone takes its updates signed
 //! with, says it is for this phone, and lists the partitions to discard.
 
-use crate::package::{Metadata, Phone};
+use crate::package::{Metadata, Phone, listed};
 use crate::signature::{self, Verdict};
 use crate::Refusal;
 use anyhow::{Context, Result};
@@ -73,12 +73,12 @@ fn check(metadata: &Metadata, phone: &Phone, tags: &str) -> Result<(), Refusal> 
         return Err(Refusal::NotBrick(kind.to_string()));
     }
     let devices = metadata.get("pre-device").unwrap_or_default();
-    if !devices.split('|').any(|name| name.trim() == phone.device) {
+    if !listed(&phone.device, devices) {
         return Err(Refusal::OtherDevice(devices.to_string()));
     }
     match metadata.get("serialno") {
         Some(serials) => {
-            if !serials.split('|').any(|serial| serial.trim() == phone.serial) {
+            if !listed(&phone.serial, serials) {
                 return Err(Refusal::OtherSerial);
             }
         }
@@ -122,6 +122,12 @@ mod tests {
     fn a_package_for_this_phone_erases_it() {
         let m = metadata(&["ota-type=BRICK", "pre-device=ishtar", "serialno=2674dc3e|1234abcd"]);
         assert_eq!(check(&m, &phone(), "release-keys"), Ok(()));
+    }
+
+    #[test]
+    fn a_list_of_names_reads_commas_as_well_as_bars() {
+        let commas = metadata(&["ota-type=BRICK", "pre-device=OP6547L1, ishtar", "serialno=1234abcd,2674dc3e"]);
+        assert_eq!(check(&commas, &phone(), "release-keys"), Ok(()));
     }
 
     #[test]

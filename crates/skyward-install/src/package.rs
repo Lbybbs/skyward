@@ -179,9 +179,11 @@ pub fn check(update: &Update, phone: &Phone) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Whether `name` is one of the `|`-separated names in `list`.
-fn listed(name: &str, list: &str) -> bool {
-    list.split('|').any(|n| n.trim() == name)
+/// Whether `name` is one of the names in `list`. Android's OTA metadata
+/// separates them with commas (`pre-device=OP6547L1,OPD2513`); packages Skyward
+/// writes itself may use `|` instead, and both are read.
+pub(crate) fn listed(name: &str, list: &str) -> bool {
+    list.split([',', '|']).any(|n| n.trim() == name)
 }
 
 #[cfg(test)]
@@ -247,10 +249,17 @@ METADATA_SIZE=1024
         assert_eq!(check(&update_with(&other, PROPERTIES_TEXT), &phone()), Err(Refusal::OtherDevice("nezha".into())));
         let listed = METADATA_TEXT.replace("pre-device=ishtar", "pre-device=nezha|ishtar");
         assert_eq!(check(&update_with(&listed, PROPERTIES_TEXT), &phone()), Ok(()));
+        // Android's own metadata separates the devices with commas.
+        let commas = METADATA_TEXT.replace("pre-device=ishtar", "pre-device=OP6547L1,ishtar");
+        assert_eq!(check(&update_with(&commas, PROPERTIES_TEXT), &phone()), Ok(()), "a comma-separated list names this phone");
+        let spaced = METADATA_TEXT.replace("pre-device=ishtar", "pre-device=OP6547L1, ishtar");
+        assert_eq!(check(&update_with(&spaced, PROPERTIES_TEXT), &phone()), Ok(()), "a space after the comma is no part of the name");
         let serial = format!("{METADATA_TEXT}serialno=abc|def\n");
         assert_eq!(check(&update_with(&serial, PROPERTIES_TEXT), &phone()), Err(Refusal::OtherSerial));
         let ours = format!("{METADATA_TEXT}serialno=abc|2674dc3e\n");
         assert_eq!(check(&update_with(&ours, PROPERTIES_TEXT), &phone()), Ok(()));
+        let serialed = format!("{METADATA_TEXT}serialno=abc,2674dc3e\n");
+        assert_eq!(check(&update_with(&serialed, PROPERTIES_TEXT), &phone()), Ok(()), "a comma-separated serial list names this phone");
         let block = METADATA_TEXT.replace("ota-type=AB", "ota-type=BLOCK");
         assert_eq!(check(&update_with(&block, PROPERTIES_TEXT), &phone()), Err(Refusal::NotAb("BLOCK".into())));
     }
