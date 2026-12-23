@@ -903,6 +903,7 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: &Time
         (Refusal::OldHost, _) => said(refused::OLD_HOST),
         (Refusal::Unsigned, _) => said(refused::UNSIGNED),
         (Refusal::Unverified, _) => said(refused::UNVERIFIED),
+        (Refusal::UpdateUnverified, _) => said(refused::UPDATE_UNVERIFIED),
         (Refusal::Panicked, _) => said(refused::PANICKED),
         (Refusal::SystemAsked, _) => said(refused::SYSTEM_ASKED),
         (Refusal::DataClosed, _) => said(refused::DATA_CLOSED),
@@ -1566,6 +1567,10 @@ mod tests {
         assert_eq!(failure(HANS, &Failure::Script(1), pc), ("安装脚本运行失败，退出码为 1。".into(), None));
         assert_eq!(refusal(HANS, &Refusal::Unsigned, "ishtar", pc, china()), "该刷机包未签名，请关闭「验证刷机包签名」后重试。");
         assert_eq!(refusal(HANS, &Refusal::Unverified, "ishtar", pc, china()), "该刷机包未通过签名验证，请关闭「验证刷机包签名」后重试。");
+        assert_eq!(
+            refusal(HANS, &Refusal::UpdateUnverified, "ishtar", pc, china()),
+            "该更新包的签名验证失败，请重新下载，或改用官方更新包。"
+        );
     }
 
     #[test]

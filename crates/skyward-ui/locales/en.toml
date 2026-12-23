@@ -428,6 +428,7 @@ pending = "{standing}. Reboot to the system to finish the last update, then try 
 old_host = "The computer's adb is too old. Update Android SDK Platform-Tools, then try again."
 unsigned = "This zip isn't signed. Turn off “Verify zip signatures”, then try again."
 unverified = "This zip's signature didn't verify. Turn off “Verify zip signatures”, then try again."
+update_unverified = "This update's signature didn't verify, and none of the package's own keys made it. Download it again, or use an official update."
 panicked = "This update can't be installed now. Reboot to the system, then try again."
 system_asked = "The system asked for another system to be installed, which only goes in by hand on this phone."
 data_closed = "The other system goes into the data partition. Decrypt it first."

@@ -375,6 +375,7 @@ pending = "{standing}. Zrestartuj do systemu, aby dokończyć ostatnią aktualiz
 old_host = "Wersja adb na komputerze jest zbyt stara. Zaktualizuj Android SDK Platform-Tools i spróbuj ponownie."
 unsigned = "Ten plik zip nie jest podpisany. Wyłącz opcję „Weryfikuj podpisy plików zip” i spróbuj ponownie."
 unverified = "Podpis tego pliku zip nie przeszedł weryfikacji. Wyłącz opcję „Weryfikuj podpisy plików zip” i spróbuj ponownie."
+update_unverified = "Podpis tej aktualizacji nie przeszedł weryfikacji i żaden z kluczy samego pakietu go nie utworzył. Pobierz ją ponownie lub użyj oficjalnej aktualizacji."
 panicked = "Tej aktualizacji nie można teraz zainstalować. Zrestartuj do systemu i spróbuj ponownie."
 system_asked = "System zażądał instalacji innego systemu, a na tym telefonie można to zrobić tylko ręcznie."
 data_closed = "Inny system jest instalowany na partycji data. Najpierw ją odszyfruj."

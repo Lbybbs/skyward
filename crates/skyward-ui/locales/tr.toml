@@ -369,6 +369,7 @@ pending = "{standing}. Son güncellemeyi tamamlamak için sisteme yeniden başla
 old_host = "Bilgisayardaki adb çok eski. Android SDK Platform-Tools'u güncelleyip tekrar deneyin."
 unsigned = "Bu zip imzalanmamış. “Zip imzalarını doğrula” seçeneğini kapatıp tekrar deneyin."
 unverified = "Bu zip'in imzası doğrulanamadı. “Zip imzalarını doğrula” seçeneğini kapatıp tekrar deneyin."
+update_unverified = "Bu güncellemenin imzası doğrulanamadı ve paketin kendi anahtarlarından hiçbiri onu imzalamadı. Yeniden indirin ya da resmi bir güncelleme kullanın."
 panicked = "Bu güncelleme şu anda yüklenemiyor. Sisteme yeniden başlatıp tekrar deneyin."
 system_asked = "Sistem başka bir sistemin yüklenmesini istedi; bu telefonda böyle bir sistem yalnızca elle yüklenir."
 data_closed = "Diğer sistem data bölümüne yüklenir. Önce bu bölümün şifresini çözün."

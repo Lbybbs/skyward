@@ -366,6 +366,7 @@ pending = "{standing}。請重新啟動到系統，完成上一次更新後重�
 old_host = "電腦上的 adb 版本過舊，請更新 Android SDK Platform-Tools 後重試。"
 unsigned = "這個刷機包未簽署，請關閉「驗證刷機包簽章」後重試。"
 unverified = "這個刷機包未通過簽章驗證，請關閉「驗證刷機包簽章」後重試。"
+update_unverified = "這個更新包的簽章驗證失敗，請重新下載，或改用官方更新包。"
 panicked = "暫時無法安裝這個更新，請重新啟動到系統後重試。"
 system_asked = "系統要求安裝的是另一個系統，只能在本機上手動安裝。"
 data_closed = "另一個系統將安裝在 data 分割區中，請先完成「解密」。"

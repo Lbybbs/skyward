@@ -372,6 +372,7 @@ pending = "{standing}. Redémarrez le système pour terminer la dernière mise �
 old_host = "La version d’adb de l’ordinateur est trop ancienne. Mettez à jour Android SDK Platform-Tools, puis réessayez."
 unsigned = "Ce zip n’est pas signé. Désactivez «\u00A0Vérifier la signature des zip\u00A0», puis réessayez."
 unverified = "La signature de ce zip n’a pas pu être vérifiée. Désactivez «\u00A0Vérifier la signature des zip\u00A0», puis réessayez."
+update_unverified = "La signature de cette mise à jour n’a pas pu être vérifiée, et aucune des clés du paquet lui-même ne l’a signée. Téléchargez-la de nouveau ou utilisez une mise à jour officielle."
 panicked = "Cette mise à jour ne peut pas être installée pour l’instant. Redémarrez le système, puis réessayez."
 system_asked = "Le système a demandé l’installation d’un autre système, ce qui ne se fait que manuellement sur ce téléphone."
 data_closed = "L’autre système s’installe dans la partition data. Déchiffrez-la d’abord."

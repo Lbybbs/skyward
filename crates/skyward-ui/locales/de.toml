@@ -369,6 +369,7 @@ pending = "{standing}. Starte ins System neu, um das letzte Update abzuschließe
 old_host = "Das adb des Computers ist zu alt. Aktualisiere die Android SDK Platform-Tools und versuche es dann noch einmal."
 unsigned = "Dieses Zip ist nicht signiert. Schalte „Zip-Signaturen prüfen“ aus und versuche es dann noch einmal."
 unverified = "Die Signaturprüfung dieses Zips ist fehlgeschlagen. Schalte „Zip-Signaturen prüfen“ aus und versuche es dann noch einmal."
+update_unverified = "Die Signatur dieses Updates ließ sich nicht prüfen, und keiner der Schlüssel des Pakets selbst hat sie erzeugt. Lade es erneut herunter oder nimm ein offizielles Update."
 panicked = "Dieses Update kann jetzt nicht installiert werden. Starte ins System neu und versuche es dann noch einmal."
 system_asked = "Das System hat die Installation eines anderen Systems angefordert, die auf diesem Telefon nur von Hand möglich ist."
 data_closed = "Das andere System kommt in die data-Partition. Entschlüssle sie zuerst."

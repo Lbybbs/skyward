@@ -85,7 +85,11 @@ pub struct Options {
     /// writes over.
     pub keep: bool,
     /// A zip with an install script runs only if it was signed with one of
-    /// the keys the phone's updates are signed with.
+    /// the keys the phone's updates are signed with, and an update package
+    /// is written only if one of them signed its payload. An update package
+    /// signed elsewhere than the phone's keys is written against the
+    /// certificate it carries of its own, which is what the screen asks for
+    /// when this is off.
     pub signed: bool,
 }
 
@@ -258,6 +262,10 @@ pub enum Refusal {
     /// the phone's update keys, or not of the zip as it is, where the
     /// screen asked for one made with them.
     Unverified,
+    /// An update package whose payload was signed with neither the phone's
+    /// keys nor the certificate the package carries of its own, where the
+    /// screen asked for no signature of the phone's.
+    UpdateUnverified,
     /// A system to install beside the installed one, which only someone
     /// at the screen installs, not the system.
     SystemAsked,

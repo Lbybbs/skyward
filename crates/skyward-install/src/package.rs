@@ -14,6 +14,10 @@ use zip::{CompressionMethod, ZipArchive};
 const PAYLOAD: &str = "payload.bin";
 const PROPERTIES: &str = "payload_properties.txt";
 const METADATA: &str = "META-INF/com/android/metadata";
+/// The certificate of the key the package's payload is signed with, which
+/// update_engine checks it against instead of the phone's own where the
+/// screen asks for a package signed elsewhere.
+pub const OTACERT: &str = "META-INF/com/android/otacert";
 /// The install script of a zip that installs itself.
 pub const UPDATE_BINARY: &str = "META-INF/com/google/android/update-binary";
 
@@ -42,6 +46,9 @@ pub struct Update {
     /// payload_properties.txt, handed to update_engine as its headers.
     pub properties: String,
     pub metadata: Metadata,
+    /// META-INF/com/android/otacert, the certificate of the key the
+    /// payload is signed with, where the package carries one.
+    pub certificate: Option<String>,
 }
 
 impl Update {
@@ -104,14 +111,17 @@ pub fn identify<R: Read + Seek>(mut file: R) -> Result<Package> {
 fn update<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<Update> {
     let properties = text(zip, PROPERTIES)?;
     let metadata = Metadata::parse(&text(zip, METADATA)?);
-    let payload = zip.by_name(PAYLOAD).context("open payload.bin")?;
-    // update_engine reads the payload straight out of the zip, so it has
-    // to be stored as is.
-    if payload.compression() != CompressionMethod::Stored {
-        bail!("payload.bin is compressed ({:?})", payload.compression());
-    }
-    let payload_offset = payload.data_start().context("payload.bin has no data offset")?;
-    Ok(Update { payload_offset, payload_size: payload.size(), properties, metadata })
+    let certificate = text(zip, OTACERT).ok();
+    let (payload_offset, payload_size) = {
+        let payload = zip.by_name(PAYLOAD).context("open payload.bin")?;
+        // update_engine reads the payload straight out of the zip, so it has
+        // to be stored as is.
+        if payload.compression() != CompressionMethod::Stored {
+            bail!("payload.bin is compressed ({:?})", payload.compression());
+        }
+        (payload.data_start().context("payload.bin has no data offset")?, payload.size())
+    };
+    Ok(Update { payload_offset, payload_size, properties, metadata, certificate })
 }
 
 fn text<R: Read + Seek>(zip: &mut ZipArchive<R>, name: &str) -> Result<String> {
@@ -220,7 +230,7 @@ METADATA_SIZE=1024
     }
 
     fn update_with(metadata: &str, properties: &str) -> Update {
-        Update { payload_offset: 0, payload_size: 0, properties: properties.into(), metadata: Metadata::parse(metadata) }
+        Update { payload_offset: 0, payload_size: 0, properties: properties.into(), metadata: Metadata::parse(metadata), certificate: None }
     }
 
     fn zip_with(entries: &[(&str, &[u8], CompressionMethod)]) -> Vec<u8> {
@@ -319,6 +329,20 @@ METADATA_SIZE=1024
         assert_eq!(u.payload_size, payload.len() as u64);
         assert_eq!(u.properties, PROPERTIES_TEXT);
         assert_eq!(u.version(), Some("OS3.0.306.0.WMACNXM"));
+        assert_eq!(u.certificate, None, "a package that carries no certificate of its own");
+    }
+
+    #[test]
+    fn an_update_zip_keeps_the_certificate_of_the_key_it_was_signed_with() {
+        let certificate = "-----BEGIN CERTIFICATE-----\nmade up\n-----END CERTIFICATE-----\n";
+        let bytes = zip_with(&[
+            ("payload.bin", b"CrAU\0\0\0\0\0\0\0\x02rest of the payload", CompressionMethod::Stored),
+            ("payload_properties.txt", PROPERTIES_TEXT.as_bytes(), CompressionMethod::Stored),
+            ("META-INF/com/android/metadata", METADATA_TEXT.as_bytes(), CompressionMethod::Deflated),
+            ("META-INF/com/android/otacert", certificate.as_bytes(), CompressionMethod::Deflated),
+        ]);
+        let Package::Update(u) = identify(Cursor::new(&bytes)).unwrap() else { panic!("an update package") };
+        assert_eq!(u.certificate.as_deref(), Some(certificate));
     }
 
     #[test]

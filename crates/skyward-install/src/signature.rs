@@ -61,6 +61,41 @@ pub struct Key {
     hash: Hash,
 }
 
+impl Key {
+    /// Whether this key made `signature` over `hash`, a payload's signature
+    /// being made over its manifest's SHA-256 digest: RSA PKCS#1 v1.5, or
+    /// ECDSA over the digest itself.
+    pub fn signed(&self, hash: &[u8], signature: &[u8]) -> bool {
+        match &self.public {
+            Public::Rsa(rsa) => {
+                // A signature laid out wider or narrower than the key is the
+                // same number, its leading zeros cut or put back.
+                let size = rsa.size();
+                let mut signature = signature.to_vec();
+                if signature.len() > size {
+                    let extra = signature.len() - size;
+                    if signature[..extra].iter().any(|b| *b != 0) {
+                        return false;
+                    }
+                    signature.drain(..extra);
+                } else if signature.len() < size {
+                    let mut padded = vec![0u8; size - signature.len()];
+                    padded.extend_from_slice(&signature);
+                    signature = padded;
+                }
+                rsa.verify(Pkcs1v15Sign::new::<Sha256>(), hash, &signature).is_ok()
+            }
+            Public::Ec(ec) => p256::ecdsa::Signature::from_der(signature).is_ok_and(|s| ec.verify_prehash(hash, &s).is_ok()),
+        }
+    }
+}
+
+/// The key of the certificate `pem`, as a package of updates carries its
+/// own in `META-INF/com/android/otacert`.
+pub fn certificate(pem: &[u8]) -> Result<Key> {
+    key(pem)
+}
+
 enum Public {
     Rsa(RsaPublicKey),
     Ec(p256::ecdsa::VerifyingKey),

@@ -372,6 +372,7 @@ pending = "{standing}. Riavvia nel sistema per completare l'ultimo aggiornamento
 old_host = "La versione di adb sul computer è troppo vecchia. Aggiorna Android SDK Platform-Tools, quindi riprova."
 unsigned = "Questo zip non è firmato. Disattiva “Verifica firme degli zip”, quindi riprova."
 unverified = "La firma di questo zip non ha superato la verifica. Disattiva “Verifica firme degli zip”, quindi riprova."
+update_unverified = "La firma di questo aggiornamento non ha superato la verifica e nessuna delle chiavi del pacchetto stesso l'ha creata. Scaricalo di nuovo o usa un aggiornamento ufficiale."
 panicked = "Questo aggiornamento non può essere installato ora. Riavvia nel sistema, quindi riprova."
 system_asked = "Il sistema ha chiesto di installare un altro sistema, che su questo telefono si installa solo a mano."
 data_closed = "L'altro sistema viene installato nella partizione data. Prima decriptala."

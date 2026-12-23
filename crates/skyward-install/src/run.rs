@@ -113,7 +113,7 @@ impl Installer {
         let shared = Arc::new(Shared::default());
         let theirs = shared.clone();
         let worker = Worker::start("installer", move |events| {
-            let mut ctx = Context { events, commands: command_rx, shared: theirs, detach: Some(detach), options, origin };
+            let mut ctx = Context { events, commands: command_rx, shared: theirs, detach: Some(detach), options, origin, trust: None };
             let outcome = work(&mut ctx);
             let _ = kmsg(&format!("install: {outcome:?}"));
             ctx.send(Event::Finished(outcome));
@@ -187,6 +187,10 @@ struct Context {
     detach: Option<Detach>,
     options: Options,
     origin: Origin,
+    /// The package's own certificate, where the screen asked for a package
+    /// signed elsewhere than the phone's keys and one said it may be
+    /// trusted: update_engine is given it to check the payload against.
+    trust: Option<String>,
 }
 
 impl Context {
@@ -433,6 +437,7 @@ fn install<S>(ctx: &mut Context, mount: &Mount<S>, size: u64, file_name: Option<
     let file = File::open(fuse::PACKAGE).context("open the package")?;
     let package = package::identify(BufReader::with_capacity(1 << 16, file))?;
     let _ = kmsg(&format!("install: {}", describe(&package)));
+    ctx.trust = None;
     match package {
         Package::Update(update) => update_system(ctx, mount, &update),
         // The system asks for packages that install themselves, as Android's
@@ -567,6 +572,17 @@ fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Res
     if let Err(refusal) = package::check(update, &phone(slot)?) {
         return Ok(Done::Decided(Outcome::Refused(refusal)));
     }
+    // The payload's signature is checked before the engine writes anything:
+    // one update_engine would refuse is refused here, with none of its
+    // snapshots left behind.
+    match signed(ctx, update)? {
+        Ok(ota::Trust::Phone) => ctx.trust = None,
+        Ok(ota::Trust::Package) => {
+            let _ = kmsg("install: the payload is signed with the package's own key, as the screen asked to trust it");
+            ctx.trust = update.certificate.clone();
+        }
+        Err(refusal) => return Ok(Done::Decided(Outcome::Refused(refusal))),
+    }
     if let Some(refusal) = short_of_charge(ctx.origin)? {
         return Ok(Done::Decided(Outcome::Refused(refusal)));
     }
@@ -612,6 +628,50 @@ fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Res
         }
         code => Done::Engine(code),
     })
+}
+
+/// Whether the payload may be written, checked before update_engine writes
+/// anything, and what its signature leaves the engine to check it against.
+fn signed(ctx: &Context, update: &Update) -> Result<Result<ota::Trust, Refusal>> {
+    let mut file = BufReader::with_capacity(1 << 16, File::open(fuse::PACKAGE).context("open the package")?);
+    let signature = ota::signature(&mut file, update).context("read the payload's signature")?;
+    let certificates = File::open(signature::CERTIFICATES).with_context(|| format!("open {}", signature::CERTIFICATES))?;
+    let phone = signature::keys(BufReader::new(certificates)).with_context(|| format!("read {}", signature::CERTIFICATES))?;
+    ota::trust(signature.as_ref(), &phone, update.certificate.as_deref(), ctx.options.signed)
+}
+
+/// The otacerts zip written for a package's own key, and the entry it goes
+/// in, where the phone's certificates are read.
+const OTACERTS: &str = "otacerts.zip";
+const CERTIFICATE: &str = "package.x509.pem";
+
+/// The certificate update_engine checks a payload against, put where it
+/// reads the phone's own, until it is dropped.
+struct Trusted {
+    file: PathBuf,
+}
+
+impl Trusted {
+    /// Write `pem` into an otacerts zip of its own and show it in place of
+    /// the phone's certificates, as Android's recovery keeps them.
+    fn over(pem: &str) -> Result<Trusted> {
+        let folder = Path::new(skyward_sys::RUN);
+        fs::create_dir_all(folder).with_context(|| format!("make {}", folder.display()))?;
+        let file = folder.join(OTACERTS);
+        let mut zip = zip::ZipWriter::new(File::create(&file).with_context(|| format!("write {}", file.display()))?);
+        zip.start_file(CERTIFICATE, zip::write::SimpleFileOptions::default()).context("add the package's certificate")?;
+        zip.write_all(pem.as_bytes()).context("write the package's certificate")?;
+        zip.finish().context("close the package's certificates")?;
+        skyward_block::mount::bind(&file, Path::new(signature::CERTIFICATES))?;
+        Ok(Trusted { file })
+    }
+}
+
+impl Drop for Trusted {
+    fn drop(&mut self) {
+        let _ = skyward_block::mount::umount(Path::new(signature::CERTIFICATES));
+        let _ = fs::remove_file(&self.file);
+    }
 }
 
 /// This recovery, held before an install writes, when the screen asked to
@@ -690,6 +750,13 @@ enum Line {
 /// Run update_engine on the package, telling the screen how far it is,
 /// and give its exit code.
 fn apply<S>(ctx: &Context, mount: &Mount<S>, update: &Update) -> Result<i32> {
+    // Where the screen asked to trust the package's own key, it stands in
+    // for the phone's while the engine checks the payload, and goes back
+    // when the engine ends.
+    let _trusted = match &ctx.trust {
+        Some(pem) => Some(Trusted::over(pem)?),
+        None => None,
+    };
     // How far the program is in writing the system is how much of the
     // payload it has read, followed from before it starts so that none of
     // its reads is missed.

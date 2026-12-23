@@ -366,6 +366,7 @@ pending = "{standing}. Mulai ulang ke sistem untuk menyelesaikan update terakhir
 old_host = "Versi adb di komputer terlalu lama. Update Android SDK Platform-Tools, lalu coba lagi."
 unsigned = "Zip ini tidak ditandatangani. Nonaktifkan “Verifikasi tanda tangan zip”, lalu coba lagi."
 unverified = "Tanda tangan zip ini gagal diverifikasi. Nonaktifkan “Verifikasi tanda tangan zip”, lalu coba lagi."
+update_unverified = "Tanda tangan pembaruan ini gagal diverifikasi dan tidak ada kunci dari paket itu sendiri yang membuatnya. Unduh ulang atau gunakan pembaruan resmi."
 panicked = "Update ini tidak dapat diinstal sekarang. Mulai ulang ke sistem, lalu coba lagi."
 system_asked = "Sistem meminta penginstalan sistem lain, yang di ponsel ini hanya dapat diinstal secara manual."
 data_closed = "Sistem lain itu diinstal ke partisi data. Dekripsi dulu partisi tersebut."
